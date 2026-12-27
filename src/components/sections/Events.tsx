@@ -5,9 +5,17 @@ import Link from "next/link";
 import { FaArrowRight } from "react-icons/fa";
 import EventCard from "@/components/cards/EventCard";
 import { events } from "@/lib/data";
+import { useMediaAssignments } from "@/lib/useMediaAssignments";
 
 export default function Events() {
-  const upcomingEvents = events.filter((e) => !e.isPast).slice(0, 3);
+  const assignments = useMediaAssignments();
+  const upcomingEvents = events
+    .filter((e) => !e.isPast)
+    .slice(0, 3)
+    .map((e) => ({
+      ...e,
+      image: assignments.events[String(e.id)] || e.image,
+    }));
 
   return (
     <section className="py-20 sm:py-24 bg-[#E4ECFA] border-b-2 border-[#091529]">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { motion } from "framer-motion";
 import {
   FaCloudUploadAlt,
@@ -12,7 +12,11 @@ import {
   FaCalendarAlt,
   FaUsers,
   FaCode,
+  FaSearch,
+  FaTimes,
+  FaCheckCircle,
 } from "react-icons/fa";
+import { events, teamMembers } from "@/lib/data";
 
 type Category = "events" | "team";
 
@@ -21,6 +25,18 @@ interface BlobItem {
   pathname: string;
   size: number;
   uploadedAt: string;
+}
+
+interface Assignments {
+  team: Record<string, string>;
+  events: Record<string, string>;
+}
+
+interface TargetOption {
+  id: number;
+  title: string;
+  subtitle: string;
+  slugBase: string;
 }
 
 function formatBytes(bytes: number): string {
@@ -33,8 +49,11 @@ export default function AdminUploadPage() {
   const [adminKey, setAdminKey] = useState("");
   const [keyInput, setKeyInput] = useState("");
   const [category, setCategory] = useState<Category>("events");
-  const [label, setLabel] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedTargetId, setSelectedTargetId] = useState<number | null>(null);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [items, setItems] = useState<BlobItem[]>([]);
+  const [assignments, setAssignments] = useState<Assignments>({ team: {}, events: {} });
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
@@ -46,6 +65,53 @@ export default function AdminUploadPage() {
   useEffect(() => {
     const saved = sessionStorage.getItem("elite_admin_key");
     if (saved) setAdminKey(saved);
+  }, []);
+
+  const options = useMemo<TargetOption[]>(() => {
+    if (category === "team") {
+      return teamMembers.map((m) => ({
+        id: m.id,
+        title: m.name,
+        subtitle: `Gen-${m.generation} · ${m.role}`,
+        slugBase: `${m.name}-gen-${m.generation}`,
+      }));
+    }
+    return events.map((ev) => ({
+      id: ev.id,
+      title: ev.title,
+      subtitle: `${ev.type} · ${ev.date}`,
+      slugBase: ev.title,
+    }));
+  }, [category]);
+
+  const filteredOptions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter(
+      (opt) =>
+        opt.title.toLowerCase().includes(q) ||
+        opt.subtitle.toLowerCase().includes(q)
+    );
+  }, [options, searchQuery]);
+
+  const selectedTarget = useMemo(
+    () => options.find((o) => o.id === selectedTargetId) || null,
+    [options, selectedTargetId]
+  );
+
+  const loadAssignments = useCallback(async () => {
+    try {
+      const res = await fetch("/api/media/assignments", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as Partial<Assignments>;
+        setAssignments({
+          team: data?.team && typeof data.team === "object" ? data.team : {},
+          events: data?.events && typeof data.events === "object" ? data.events : {},
+        });
+      }
+    } catch {
+      // ignore
+    }
   }, []);
 
   const fetchItems = useCallback(async (key: string, cat: Category) => {
@@ -75,9 +141,19 @@ export default function AdminUploadPage() {
 
   useEffect(() => {
     if (adminKey) {
-      fetchItems(adminKey, category);
+      void fetchItems(adminKey, category);
+      void loadAssignments();
     }
-  }, [adminKey, category, fetchItems]);
+  }, [adminKey, category, fetchItems, loadAssignments]);
+
+  const switchCategory = (next: Category) => {
+    setCategory(next);
+    setSearchQuery("");
+    setSelectedTargetId(null);
+    setDropdownOpen(false);
+    setError("");
+    setSuccess("");
+  };
 
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,6 +172,36 @@ export default function AdminUploadPage() {
     setSuccess("");
   };
 
+  const assignImage = async (targetId: number, url: string, targetTitle?: string) => {
+    if (!adminKey) return false;
+    setError("");
+    try {
+      const res = await fetch("/api/media/assignments", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-key": adminKey,
+        },
+        body: JSON.stringify({ category, targetId, url }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to assign image.");
+        return false;
+      }
+      setAssignments({
+        team: data?.team || {},
+        events: data?.events || {},
+      });
+      const label = targetTitle || options.find((o) => o.id === targetId)?.title || `#${targetId}`;
+      setSuccess(`Assigned live to ${label}! Refresh the page to see it on the site.`);
+      return true;
+    } catch {
+      setError("Network error while assigning image.");
+      return false;
+    }
+  };
+
   const uploadFile = async (file: File) => {
     if (!adminKey) return;
     setUploading(true);
@@ -105,7 +211,11 @@ export default function AdminUploadPage() {
       const formData = new FormData();
       formData.append("file", file);
       formData.append("category", category);
-      if (label.trim()) formData.append("label", label.trim());
+      if (selectedTarget) {
+        formData.append("label", selectedTarget.slugBase);
+      } else if (searchQuery.trim()) {
+        formData.append("label", searchQuery.trim());
+      }
 
       const res = await fetch("/api/media", {
         method: "POST",
@@ -117,8 +227,18 @@ export default function AdminUploadPage() {
         setError(data.error || "Upload failed.");
         return;
       }
-      setSuccess(`Uploaded & auto-sorted into ${data.pathname}`);
-      setLabel("");
+
+      if (selectedTarget) {
+        const assigned = await assignImage(selectedTarget.id, data.url, selectedTarget.title);
+        if (assigned) {
+          setSuccess(`Uploaded & assigned live to ${selectedTarget.title}!`);
+        }
+      } else {
+        setSuccess(`Uploaded to ${data.pathname}. Pick a member/event below to assign it.`);
+      }
+
+      setSearchQuery("");
+      setSelectedTargetId(null);
       await fetchItems(adminKey, category);
     } catch {
       setError("Network error during upload.");
@@ -165,6 +285,13 @@ export default function AdminUploadPage() {
     } catch {
       // ignore
     }
+  };
+
+  const getAssignedNames = (url: string): string[] => {
+    const map = assignments[category];
+    return Object.entries(map)
+      .filter(([, assignedUrl]) => assignedUrl === url)
+      .map(([id]) => options.find((o) => String(o.id) === id)?.title || `#${id}`);
   };
 
   if (!adminKey) {
@@ -214,7 +341,7 @@ export default function AdminUploadPage() {
         <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
           <div>
             <span className="inline-block px-3 py-1 rounded-full bg-[#F2A900] border-2 border-[#091529] text-[11px] font-black uppercase tracking-wider text-[#091529] mb-2">
-              Vercel Blob · Auto-Sorted
+              Vercel Blob · Live Assign
             </span>
             <h1 className="font-display text-4xl sm:text-5xl text-[#091529] uppercase leading-none">
               CLUB MEDIA <span className="text-[#1246B5]">UPLOADER</span>
@@ -233,7 +360,7 @@ export default function AdminUploadPage() {
         {/* Category tabs */}
         <div className="flex flex-wrap gap-3 mb-6">
           <button
-            onClick={() => setCategory("events")}
+            onClick={() => switchCategory("events")}
             className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-extrabold uppercase tracking-wider border-2 border-[#091529] transition-all cursor-pointer ${
               category === "events"
                 ? "bg-[#1246B5] text-[#F4F7FC] shadow-[4px_4px_0_0_#091529]"
@@ -244,7 +371,7 @@ export default function AdminUploadPage() {
             Events (events/)
           </button>
           <button
-            onClick={() => setCategory("team")}
+            onClick={() => switchCategory("team")}
             className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-extrabold uppercase tracking-wider border-2 border-[#091529] transition-all cursor-pointer ${
               category === "team"
                 ? "bg-[#1246B5] text-[#F4F7FC] shadow-[4px_4px_0_0_#091529]"
@@ -256,21 +383,100 @@ export default function AdminUploadPage() {
           </button>
         </div>
 
-        {/* Upload Dropzone */}
+        {/* Upload Dropzone + Searchable Member/Event Picker */}
         <div className="crav-sticker rounded-3xl bg-white p-6 mb-8">
-          <div className="mb-4">
+          <div className="mb-5 relative max-w-lg">
             <label className="block text-xs font-extrabold uppercase tracking-wider text-[#091529] mb-1.5">
-              Optional Name / Label (auto-slugified)
+              {category === "team"
+                ? "Search & Select Member to Assign Photo"
+                : "Search & Select Event to Assign Poster"}
             </label>
-            <input
-              type="text"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder={
-                category === "events" ? "e.g. iot-workshop-2026" : "e.g. nuzhat-neverekar"
-              }
-              className="w-full max-w-md px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-medium text-[#091529] focus:outline-none focus:ring-2 focus:ring-[#1246B5]"
-            />
+
+            {selectedTarget ? (
+              <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#E4ECFA] border-2 border-[#1246B5]">
+                <div>
+                  <p className="text-sm font-extrabold text-[#091529] flex items-center gap-1.5">
+                    <FaCheckCircle className="w-3.5 h-3.5 text-[#1246B5]" />
+                    {selectedTarget.title}
+                  </p>
+                  <p className="text-[11px] font-semibold text-[#43526B]">
+                    {selectedTarget.subtitle} — uploaded image will auto-assign live
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTargetId(null)}
+                  className="p-1.5 rounded-full bg-white border border-[#091529] text-[#091529] hover:bg-red-50 cursor-pointer"
+                  aria-label="Clear selection"
+                >
+                  <FaTimes className="w-3 h-3" />
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="relative">
+                  <FaSearch className="w-3.5 h-3.5 text-[#43526B] absolute left-4 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onFocus={() => setDropdownOpen(true)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setDropdownOpen(true);
+                    }}
+                    placeholder={
+                      category === "team"
+                        ? "Type name, role, or gen-2..."
+                        : "Type event name, hackathon, workshop..."
+                    }
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-medium text-[#091529] focus:outline-none focus:ring-2 focus:ring-[#1246B5]"
+                  />
+                </div>
+
+                {dropdownOpen && (
+                  <div className="mt-1.5 max-h-60 overflow-y-auto rounded-2xl bg-white border-2 border-[#091529] shadow-[4px_4px_0_0_#091529] divide-y divide-[#091529]/10 z-20 relative">
+                    {filteredOptions.length === 0 ? (
+                      <div className="px-4 py-3 text-xs font-medium text-[#43526B]">
+                        No matching {category === "team" ? "members" : "events"}. You can still upload directly below.
+                      </div>
+                    ) : (
+                      filteredOptions.map((opt) => {
+                        const hasAssigned = Boolean(assignments[category][String(opt.id)]);
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedTargetId(opt.id);
+                              setSearchQuery("");
+                              setDropdownOpen(false);
+                            }}
+                            className="w-full text-left px-4 py-2.5 hover:bg-[#E4ECFA] transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <div>
+                              <p className="text-sm font-bold text-[#091529]">{opt.title}</p>
+                              <p className="text-[11px] font-medium text-[#43526B]">{opt.subtitle}</p>
+                            </div>
+                            {hasAssigned && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
+                                Assigned
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDropdownOpen(false)}
+                      className="w-full text-center py-2 text-[11px] font-bold text-[#43526B] hover:bg-[#F4F7FC] cursor-pointer"
+                    >
+                      Close list
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </div>
 
           <div
@@ -300,10 +506,14 @@ export default function AdminUploadPage() {
             />
             <FaCloudUploadAlt className="w-10 h-10 text-[#1246B5] mx-auto mb-3" />
             <p className="font-display text-2xl text-[#091529] uppercase leading-none mb-1">
-              {uploading ? "Uploading to Vercel Blob..." : `Drop image to upload to ${category}/`}
+              {uploading
+                ? "Uploading to Vercel Blob..."
+                : selectedTarget
+                  ? `Drop photo for ${selectedTarget.title}`
+                  : `Drop image to upload to ${category}/`}
             </p>
             <p className="text-xs text-[#43526B] font-medium">
-              JPG, PNG, WebP, or GIF · Max 5 MB · Auto-sorted newest first
+              JPG, PNG, WebP, or GIF · Max 5 MB · Filename cleaned automatically (lowercase, hyphens)
             </p>
           </div>
 
@@ -339,6 +549,7 @@ export default function AdminUploadPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {items.map((item) => {
               const snippet = `image: "${item.url}",`;
+              const assignedNames = getAssignedNames(item.url);
               return (
                 <motion.div
                   key={item.url}
@@ -354,6 +565,11 @@ export default function AdminUploadPage() {
                         alt={item.pathname}
                         className="w-full h-full object-cover"
                       />
+                      {assignedNames.length > 0 && (
+                        <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold uppercase border border-[#091529] shadow-[2px_2px_0_0_#091529]">
+                          {assignedNames.join(", ")}
+                        </span>
+                      )}
                     </div>
                     <div className="p-4">
                       <p className="text-xs font-extrabold text-[#091529] truncate">
@@ -363,6 +579,28 @@ export default function AdminUploadPage() {
                         {formatBytes(item.size)} ·{" "}
                         {new Date(item.uploadedAt).toLocaleDateString()}
                       </p>
+
+                      {/* Quick assign dropdown */}
+                      <select
+                        defaultValue=""
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          if (val) {
+                            void assignImage(val, item.url);
+                            e.target.value = "";
+                          }
+                        }}
+                        className="mt-3 w-full px-3 py-2 rounded-xl bg-[#F4F7FC] border border-[#091529]/40 text-xs font-bold text-[#091529] focus:outline-none focus:ring-2 focus:ring-[#1246B5]"
+                      >
+                        <option value="">
+                          {category === "team" ? "Assign to member..." : "Assign to event..."}
+                        </option>
+                        {options.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.title} ({opt.subtitle})
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
 

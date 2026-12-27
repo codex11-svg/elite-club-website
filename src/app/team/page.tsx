@@ -6,6 +6,7 @@ import { FaSearch, FaCrown, FaStar, FaUsers, FaTimes } from "react-icons/fa";
 import Image from "next/image";
 import TeamCard from "@/components/cards/TeamCard";
 import { teamMembers } from "@/lib/data";
+import { useMediaAssignments } from "@/lib/useMediaAssignments";
 
 const generations = [
   {
@@ -61,14 +62,20 @@ export default function TeamPage() {
     document.body.style.overflow = "auto";
   };
 
-  const filteredMembers = teamMembers.filter((member) => {
-    const genMatch = member.generation === activeGen;
-    const searchMatch =
-      searchQuery === "" ||
-      member.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      member.role.toLowerCase().includes(searchQuery.toLowerCase());
-    return genMatch && searchMatch;
-  });
+  const assignments = useMediaAssignments();
+  const filteredMembers = teamMembers
+    .filter((member) => {
+      const genMatch = member.generation === activeGen;
+      const searchMatch =
+        searchQuery === "" ||
+        member.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        member.role.toLowerCase().includes(searchQuery.toLowerCase());
+      return genMatch && searchMatch;
+    })
+    .map((member) => ({
+      ...member,
+      image: assignments.team[String(member.id)] || member.image,
+    }));
 
   const leads = filteredMembers.filter((m) => m.isLead);
   const members = filteredMembers.filter((m) => !m.isLead);

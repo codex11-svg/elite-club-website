@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { FaFilter, FaSearch } from "react-icons/fa";
 import EventCard from "@/components/cards/EventCard";
 import { events } from "@/lib/data";
+import { useMediaAssignments } from "@/lib/useMediaAssignments";
 
 const eventTypes = ["All", "Hackathon", "Workshop", "Bootcamp", "Seminar", "Competition"];
 
@@ -13,14 +14,20 @@ export default function EventsPage() {
   const [showPast, setShowPast] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const filteredEvents = events.filter((event) => {
-    const typeMatch = selectedType === "All" || event.type === selectedType;
-    const pastMatch = showPast ? event.isPast : !event.isPast;
-    const searchMatch =
-      event.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      event.description.toLowerCase().includes(searchQuery.toLowerCase());
-    return typeMatch && pastMatch && searchMatch;
-  });
+  const assignments = useMediaAssignments();
+  const filteredEvents = events
+    .filter((event) => {
+      const typeMatch = selectedType === "All" || event.type === selectedType;
+      const pastMatch = showPast ? event.isPast : !event.isPast;
+      const searchMatch =
+        event.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        event.description.toLowerCase().includes(searchQuery.toLowerCase());
+      return typeMatch && pastMatch && searchMatch;
+    })
+    .map((event) => ({
+      ...event,
+      image: assignments.events[String(event.id)] || event.image,
+    }));
 
   return (
     <div className="pt-28 pb-20 bg-[#F4F7FC] crav-grain min-h-screen">

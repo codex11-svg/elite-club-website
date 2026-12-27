@@ -6,6 +6,7 @@ import Link from "next/link";
 import { FaArrowRight, FaCrown, FaStar, FaUsers, FaCalendarAlt } from "react-icons/fa";
 import TeamCard from "@/components/cards/TeamCard";
 import { teamMembers } from "@/lib/data";
+import { useMediaAssignments } from "@/lib/useMediaAssignments";
 
 const generations = [
   {
@@ -66,7 +67,14 @@ const roadmapAccents = [
 
 export default function Team() {
   const [activeGen, setActiveGen] = useState<number>(2);
-  const currentGenMembers = teamMembers.filter((m) => m.generation === activeGen).slice(0, 8);
+  const assignments = useMediaAssignments();
+  const currentGenMembers = teamMembers
+    .filter((m) => m.generation === activeGen)
+    .slice(0, 8)
+    .map((m) => ({
+      ...m,
+      image: assignments.team[String(m.id)] || m.image,
+    }));
   const activeMeta = generations.find((g) => g.id === activeGen)!;
   const activeRoadmap = roadmapHighlights[activeGen];
 
