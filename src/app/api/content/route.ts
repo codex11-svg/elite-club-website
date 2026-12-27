@@ -26,6 +26,15 @@ export interface AnnouncementBanner {
   link: string;
   linkLabel: string;
   theme: "blue" | "amber" | "teal" | "dark";
+  icon?: "bullhorn" | "bolt" | "calendar" | "star" | "rocket";
+  dismissible?: boolean;
+  expiresAt?: string;
+  updatedAt?: string;
+}
+
+export interface MaintenanceConfig {
+  enabled: boolean;
+  message: string;
 }
 
 export interface ActivityEntry {
@@ -44,6 +53,7 @@ export interface SiteContentData {
   techStack?: string[];
   siteInfo?: SiteInfo;
   announcement?: AnnouncementBanner;
+  maintenance?: MaintenanceConfig;
   activityLog?: ActivityEntry[];
 }
 
@@ -56,6 +66,7 @@ const ALLOWED_SECTIONS = new Set([
   "techStack",
   "siteInfo",
   "announcement",
+  "maintenance",
 ]);
 
 function hasBlobConfig(): boolean {
@@ -80,7 +91,7 @@ function isAuthorized(req: NextRequest): { ok: true } | { ok: false; status: num
   const a = Buffer.from(providedKey);
   const b = Buffer.from(expectedKey);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return { ok: false, status: 401, error: "Invalid admin key." };
+    return { ok: false, status: 401, error: "Incorrect password." };
   }
 
   return { ok: true };
@@ -122,7 +133,7 @@ function appendLog(
     section,
     at: new Date().toISOString(),
   };
-  return [entry, ...prev].slice(0, 40);
+  return [entry, ...prev].slice(0, 50);
 }
 
 export async function GET() {
@@ -161,7 +172,12 @@ export async function POST(req: NextRequest) {
 
     const current = await readContent();
 
-    // Full backup restore
+    if (body?.action === "clearLog") {
+      const next: SiteContentData = { ...current, activityLog: [] };
+      await writeContent(next);
+      return NextResponse.json({ saved: true, content: next });
+    }
+
     if (body?.action === "import" && body?.data && typeof body.data === "object") {
       const incoming = body.data as Record<string, unknown>;
       const next: SiteContentData = { ...current };
@@ -196,9 +212,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid content section." }, { status: 400 });
     }
 
+    const payload =
+      section === "announcement" && body.data && typeof body.data === "object"
+        ? { ...(body.data as Record<string, unknown>), updatedAt: new Date().toISOString() }
+        : body.data;
+
     const next: SiteContentData = {
       ...current,
-      [section]: body.data,
+      [section]: payload,
       activityLog: appendLog(current, body.logNote || `Updated ${section}`, section),
     };
     await writeContent(next);

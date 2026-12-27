@@ -2,7 +2,6 @@ import Hero from "@/components/sections/Hero";
 import Stats from "@/components/sections/Stats";
 import VibeCheck from "@/components/sections/VibeCheck";
 import BuildSpinner from "@/components/sections/BuildSpinner";
-import HotTakes from "@/components/sections/HotTakes";
 import Features from "@/components/sections/Features";
 import Events from "@/components/sections/Events";
 import TechStack from "@/components/sections/TechStack";
@@ -19,7 +18,6 @@ export default function Home() {
       <Stats />
       <VibeCheck />
       <BuildSpinner />
-      <HotTakes />
       <Features />
       <Events />
       <TechStack />

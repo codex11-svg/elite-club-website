@@ -32,6 +32,15 @@ export interface AnnouncementBanner {
   link: string;
   linkLabel: string;
   theme: "blue" | "amber" | "teal" | "dark";
+  icon?: "bullhorn" | "bolt" | "calendar" | "star" | "rocket";
+  dismissible?: boolean;
+  expiresAt?: string;
+  updatedAt?: string;
+}
+
+export interface MaintenanceConfig {
+  enabled: boolean;
+  message: string;
 }
 
 export interface ActivityEntry {
@@ -56,9 +65,18 @@ export const defaultAnnouncement: AnnouncementBanner = {
   link: "/events",
   linkLabel: "View Events",
   theme: "amber",
+  icon: "bullhorn",
+  dismissible: true,
+  expiresAt: "",
+  updatedAt: "",
 };
 
-export interface SiteContentState {
+export const defaultMaintenance: MaintenanceConfig = {
+  enabled: false,
+  message: "We are updating the Elite Club website with fresh events. Check back in a few minutes!",
+};
+
+type ContentShape = {
   events: Event[];
   teamMembers: TeamMember[];
   faqs: FAQ[];
@@ -67,11 +85,17 @@ export interface SiteContentState {
   techStack: string[];
   siteInfo: SiteInfo;
   announcement: AnnouncementBanner;
+  maintenance: MaintenanceConfig;
   activityLog: ActivityEntry[];
+};
+
+export interface SiteContentState extends ContentShape {
   refreshContent: () => Promise<void>;
+  applyServerContent: (content: Record<string, unknown>) => void;
+  patchSection: <K extends keyof ContentShape>(section: K, value: ContentShape[K]) => void;
 }
 
-const DEFAULT_STATE: Omit<SiteContentState, "refreshContent"> = {
+const DEFAULT_STATE: ContentShape = {
   events: defaultEvents,
   teamMembers: defaultTeamMembers,
   faqs: defaultFaqs,
@@ -80,16 +104,56 @@ const DEFAULT_STATE: Omit<SiteContentState, "refreshContent"> = {
   techStack: defaultTechStack,
   siteInfo: defaultSiteInfo,
   announcement: defaultAnnouncement,
+  maintenance: defaultMaintenance,
   activityLog: [],
 };
 
 const SiteContentContext = createContext<SiteContentState>({
   ...DEFAULT_STATE,
   refreshContent: async () => {},
+  applyServerContent: () => {},
+  patchSection: () => {},
 });
 
 export function SiteContentProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState(DEFAULT_STATE);
+  const [state, setState] = useState<ContentShape>(DEFAULT_STATE);
+
+  const applyServerContent = useCallback((content: Record<string, unknown>) => {
+    setState((prev) => ({
+      events: Array.isArray(content?.events) ? (content.events as Event[]) : prev.events,
+      teamMembers: Array.isArray(content?.teamMembers)
+        ? (content.teamMembers as TeamMember[])
+        : prev.teamMembers,
+      faqs: Array.isArray(content?.faqs) ? (content.faqs as FAQ[]) : prev.faqs,
+      sponsors: Array.isArray(content?.sponsors) ? (content.sponsors as Sponsor[]) : prev.sponsors,
+      features: Array.isArray(content?.features)
+        ? (content.features as FeatureItem[])
+        : prev.features,
+      techStack: Array.isArray(content?.techStack) ? (content.techStack as string[]) : prev.techStack,
+      siteInfo:
+        content?.siteInfo && typeof content.siteInfo === "object"
+          ? { ...defaultSiteInfo, ...(content.siteInfo as Partial<SiteInfo>) }
+          : prev.siteInfo,
+      announcement:
+        content?.announcement && typeof content.announcement === "object"
+          ? { ...defaultAnnouncement, ...(content.announcement as Partial<AnnouncementBanner>) }
+          : prev.announcement,
+      maintenance:
+        content?.maintenance && typeof content.maintenance === "object"
+          ? { ...defaultMaintenance, ...(content.maintenance as Partial<MaintenanceConfig>) }
+          : prev.maintenance,
+      activityLog: Array.isArray(content?.activityLog)
+        ? (content.activityLog as ActivityEntry[])
+        : prev.activityLog,
+    }));
+  }, []);
+
+  const patchSection = useCallback(
+    <K extends keyof ContentShape>(section: K, value: ContentShape[K]) => {
+      setState((prev) => ({ ...prev, [section]: value }));
+    },
+    []
+  );
 
   const refreshContent = useCallback(async () => {
     try {
@@ -111,8 +175,6 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       const teamMap: Record<string, string> = assignments?.team || {};
       const eventMap: Record<string, string> = assignments?.events || {};
 
-      // When CMS content exists, it is the single source of truth so clearing a photo stays cleared.
-      // Only fall back to legacy assignments.json when CMS has no saved array or item image is unset.
       const hasCmsEvents = Array.isArray(content?.events);
       const baseEvents: Event[] = hasCmsEvents
         ? content.events
@@ -120,21 +182,15 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
 
       const mergedEvents = baseEvents.map((ev) => ({
         ...ev,
-        image: hasCmsEvents
-          ? (ev.image ?? "")
-          : (eventMap[String(ev.id)] || ev.image || ""),
+        image: hasCmsEvents ? (ev.image ?? "") : eventMap[String(ev.id)] || ev.image || "",
       }));
 
       const hasCmsTeam = Array.isArray(content?.teamMembers);
-      const baseTeam: TeamMember[] = hasCmsTeam
-        ? content.teamMembers
-        : defaultTeamMembers;
+      const baseTeam: TeamMember[] = hasCmsTeam ? content.teamMembers : defaultTeamMembers;
 
       const mergedTeam = baseTeam.map((m) => ({
         ...m,
-        image: hasCmsTeam
-          ? (m.image ?? "")
-          : (teamMap[String(m.id)] || m.image || ""),
+        image: hasCmsTeam ? (m.image ?? "") : teamMap[String(m.id)] || m.image || "",
       }));
 
       setState({
@@ -152,6 +208,10 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
           content?.announcement && typeof content.announcement === "object"
             ? { ...defaultAnnouncement, ...content.announcement }
             : defaultAnnouncement,
+        maintenance:
+          content?.maintenance && typeof content.maintenance === "object"
+            ? { ...defaultMaintenance, ...content.maintenance }
+            : defaultMaintenance,
         activityLog: Array.isArray(content?.activityLog) ? content.activityLog : [],
       });
     } catch {
@@ -164,7 +224,9 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
   }, [refreshContent]);
 
   return (
-    <SiteContentContext.Provider value={{ ...state, refreshContent }}>
+    <SiteContentContext.Provider
+      value={{ ...state, refreshContent, applyServerContent, patchSection }}
+    >
       {children}
     </SiteContentContext.Provider>
   );

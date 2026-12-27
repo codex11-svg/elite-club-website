@@ -4,7 +4,17 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { FaBars, FaTimes, FaArrowRight, FaBullhorn } from "react-icons/fa";
+import {
+  FaBars,
+  FaTimes,
+  FaArrowRight,
+  FaBullhorn,
+  FaBolt,
+  FaCalendarAlt,
+  FaStar,
+  FaRocket,
+  FaTools,
+} from "react-icons/fa";
 import Image from "next/image";
 import { useSiteContent } from "@/lib/SiteContentContext";
 
@@ -23,12 +33,31 @@ const BANNER_STYLES = {
   dark: "bg-[#091529] text-[#F2A900] border-[#091529]",
 };
 
+const BANNER_ICONS = {
+  bullhorn: FaBullhorn,
+  bolt: FaBolt,
+  calendar: FaCalendarAlt,
+  star: FaStar,
+  rocket: FaRocket,
+};
+
 export default function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [dismissedKey, setDismissedKey] = useState<string>("");
   const pathname = usePathname();
-  const { announcement } = useSiteContent();
+  const { announcement, maintenance } = useSiteContent();
+
+  const bannerKey = `${announcement?.updatedAt || ""}:${announcement?.text || ""}`;
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem("elite_dismissed_banner") || "";
+      setDismissedKey(saved);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 24);
@@ -40,48 +69,81 @@ export default function Navbar() {
     setIsMobileMenuOpen(false);
   }, [pathname]);
 
+  const isExpired = Boolean(
+    announcement?.expiresAt &&
+      !Number.isNaN(new Date(announcement.expiresAt).getTime()) &&
+      new Date(announcement.expiresAt).getTime() < Date.now()
+  );
+
   const showBanner =
-    announcement?.enabled &&
+    Boolean(announcement?.enabled) &&
     Boolean(announcement?.text?.trim()) &&
-    !bannerDismissed &&
+    !isExpired &&
+    dismissedKey !== bannerKey &&
     pathname !== "/admin";
 
+  const showMaintenance = Boolean(maintenance?.enabled) && pathname !== "/admin";
+
   const bannerThemeClass = BANNER_STYLES[announcement?.theme || "amber"];
+  const BannerIcon = BANNER_ICONS[announcement?.icon || "bullhorn"] || FaBullhorn;
+  const canDismiss = announcement?.dismissible !== false;
+
+  const handleDismissBanner = () => {
+    setDismissedKey(bannerKey);
+    try {
+      sessionStorage.setItem("elite_dismissed_banner", bannerKey);
+    } catch {
+      // ignore
+    }
+  };
 
   return (
     <>
       <motion.nav
         initial={{ y: -100 }}
         animate={{ y: 0 }}
-        transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
           isScrolled
             ? "bg-[#F4F7FC]/95 backdrop-blur-md border-b-2 border-[#091529] shadow-[0_4px_0_0_rgba(17,17,17,0.08)]"
             : "bg-[#F4F7FC]/90 backdrop-blur-sm border-b border-[#091529]/10"
         }`}
       >
+        {showMaintenance && (
+          <div className="bg-[#091529] text-[#F2A900] border-b-2 border-[#F2A900] px-4 py-1.5 text-xs font-bold">
+            <div className="max-w-7xl mx-auto flex items-center justify-center gap-2">
+              <FaTools className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {maintenance.message || "Website update in progress — check back shortly!"}
+              </span>
+            </div>
+          </div>
+        )}
+
         {showBanner && (
-          <div className={`border-b-2 px-4 py-1.5 text-xs font-bold ${bannerThemeClass}`}>
-            <div className="max-w-7xl mx-auto flex items-center justify-center gap-3 relative pr-7">
-              <FaBullhorn className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{announcement.text}</span>
+          <div className={`border-b-2 px-4 py-2 text-xs font-bold ${bannerThemeClass}`}>
+            <div className={`max-w-7xl mx-auto flex items-center justify-center gap-2.5 relative ${canDismiss ? "pr-8" : ""}`}>
+              <BannerIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-center leading-snug">{announcement.text}</span>
               {announcement.link?.trim() && (
                 <a
                   href={announcement.link}
                   target={/^https?:\/\//i.test(announcement.link) ? "_blank" : undefined}
                   rel={/^https?:\/\//i.test(announcement.link) ? "noopener noreferrer" : undefined}
-                  className="underline underline-offset-2 whitespace-nowrap font-extrabold hover:opacity-80"
+                  className="underline underline-offset-2 whitespace-nowrap font-extrabold hover:opacity-80 shrink-0"
                 >
                   {announcement.linkLabel || "Learn more"} →
                 </a>
               )}
-              <button
-                onClick={() => setBannerDismissed(true)}
-                aria-label="Dismiss announcement"
-                className="absolute right-0 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-black/10 cursor-pointer"
-              >
-                <FaTimes className="w-3 h-3" />
-              </button>
+              {canDismiss && (
+                <button
+                  onClick={handleDismissBanner}
+                  aria-label="Dismiss announcement"
+                  className="absolute right-0 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-black/10 cursor-pointer"
+                >
+                  <FaTimes className="w-3 h-3" />
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -155,6 +217,11 @@ export default function Navbar() {
         </div>
       </motion.nav>
 
+      {/* Dynamic spacer so fixed banner/maintenance bar never overlaps page headings */}
+      {(showBanner || showMaintenance) && (
+        <div aria-hidden="true" className={showBanner && showMaintenance ? "h-16" : "h-9"} />
+      )}
+
       <AnimatePresence>
         {isMobileMenuOpen && (
           <motion.div
@@ -168,7 +235,7 @@ export default function Navbar() {
               className="absolute inset-0 bg-[#091529]/40 backdrop-blur-xs"
               onClick={() => setIsMobileMenuOpen(false)}
             />
-            <div className="relative pt-24 px-4">
+            <div className="relative pt-28 px-4">
               <div className="bg-[#F4F7FC] rounded-3xl border-2 border-[#091529] shadow-[8px_8px_0_0_#091529] p-5 space-y-2">
                 {navLinks.map((link, index) => (
                   <motion.div
