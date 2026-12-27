@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import {
   FaThLarge,
   FaCalendarAlt,
@@ -78,19 +77,9 @@ import type {
 } from "@/lib/adminTypes";
 import RolesManager from "./RolesManager";
 
-const PowerSuite100 = dynamic(() => import("./PowerSuite100"), {
-  ssr: false,
-  loading: () => (
-    <div className="bg-white border-2 border-[#091529] rounded-3xl p-8 text-center text-sm font-bold text-[#43526B]">
-      Loading 100 Power Tools...
-    </div>
-  ),
-});
-
 type SectionTab =
   | "overview"
   | "workspace"
-  | "tools100"
   | "events"
   | "team"
   | "media"
@@ -536,9 +525,11 @@ export default function AdminCMSPage() {
     const id = window.setTimeout(() => {
       try {
         const saved = sessionStorage.getItem("elite_admin_key");
-      const savedUser = sessionStorage.getItem("elite_admin_user") || "";
-      if (savedUser) setAuthUser(savedUser);
-        if (saved) setAdminKey(saved);
+        const savedUser = sessionStorage.getItem("elite_admin_user") || "";
+        if (saved) {
+          setAuthUser(savedUser);
+          setAdminKey(saved);
+        }
       } catch {
         // ignore
       }
@@ -651,8 +642,13 @@ export default function AdminCMSPage() {
         if (!res.ok) {
           if (res.status === 401) {
             sessionStorage.removeItem("elite_admin_key");
+            sessionStorage.removeItem("elite_admin_user");
             setAdminKey("");
-            setAuthError("Incorrect password.");
+            setAuthUser("");
+            setAuthSession(null);
+            setRoleUsers([]);
+            setPreviewAsUser(null);
+            setAuthError(json.error || "Session expired. Please sign in again.");
           }
           opts?.applyLocal?.(prevData);
           site.patchSection(section, prevData as never);
@@ -766,8 +762,13 @@ export default function AdminCMSPage() {
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
           sessionStorage.removeItem("elite_admin_key");
+          sessionStorage.removeItem("elite_admin_user");
           setAdminKey("");
-          setAuthError(json.error || "Incorrect password.");
+          setAuthUser("");
+          setAuthSession(null);
+          setRoleUsers([]);
+          setPreviewAsUser(null);
+          setAuthError(json.error || "Session expired. Please sign in again.");
           return;
         }
         if (json.session) setAuthSession(json.session as AuthSessionInfo);
@@ -1222,6 +1223,7 @@ export default function AdminCMSPage() {
     setAuthSession(null);
     setRoleUsers([]);
     setPreviewAsUser(null);
+    setTab("overview");
     setAuthError(null);
   };
 
@@ -1640,7 +1642,6 @@ export default function AdminCMSPage() {
   }[] = [
     { id: "overview", label: "Overview", icon: FaThLarge },
     { id: "workspace", label: "Workspace", count: computeReadinessScore({ events: eventsDraft, teamMembers: teamDraft, faqs: faqsDraft, sponsors: sponsorsDraft, siteInfo: infoDraft }), icon: FaRocket },
-    { id: "tools100", label: "100 Tools", count: 100, icon: FaBolt },
     { id: "events", label: "Events", count: eventsDraft.length, icon: FaCalendarAlt },
     { id: "team", label: "Team", count: teamDraft.length, icon: FaUsers },
     { id: "media", label: "Media", count: totalMediaCount, icon: FaImage },
@@ -1683,7 +1684,7 @@ export default function AdminCMSPage() {
 
   const canAccessTab = (t: SectionTab): boolean => {
     if (effectiveIsOwner) return true;
-    if (t === "overview" || t === "workspace" || t === "tools100") return true;
+    if (t === "overview" || t === "workspace") return true;
     if (t === "roles" || t === "backup") return false;
     if (t === "events") return effectiveAllowed.includes("events");
     if (t === "team") return effectiveAllowed.includes("teamMembers");
@@ -2233,32 +2234,6 @@ export default function AdminCMSPage() {
                   applyLocal: setEventsDraft,
                   allowUndo: true,
                 });
-              }}
-            />
-          )}
-
-          {/* 100 POWER TOOLS SUITE */}
-          {tab === "tools100" && (
-            <PowerSuite100
-              events={eventsDraft}
-              teamMembers={teamDraft}
-              faqs={faqsDraft}
-              sponsors={sponsorsDraft}
-              siteInfo={infoDraft}
-              announcement={bannerDraft}
-              mediaCount={totalMediaCount}
-              roleUsers={roleUsers}
-              isOwner={effectiveIsOwner}
-              onCopyText={(text, label) => void copyText(text, label)}
-              onNavigateTab={(t) => setTab(t as SectionTab)}
-              onClearSiteCache={() => {
-                try {
-                  localStorage.removeItem("elite_site_content_cache_v1");
-                } catch {
-                  // ignore
-                }
-                void site.refreshContent();
-                pushToast("ok", "Site cache cleared & refreshed!");
               }}
             />
           )}
