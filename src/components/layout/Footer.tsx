@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { FaInstagram, FaMapMarkerAlt, FaPhoneAlt, FaEnvelope, FaArrowRight } from "react-icons/fa";
+import { FaInstagram, FaMapMarkerAlt, FaPhoneAlt, FaEnvelope, FaArrowRight, FaLock } from "react-icons/fa";
 
 const footerLinks = {
   Explore: [
@@ -146,8 +146,17 @@ export default function Footer() {
           </Link>
         </motion.div>
 
-        <div className="pt-5 border-t border-[#F4F7FC]/15 text-center text-xs text-[#F4F7FC]/55">
-          &copy; {new Date().getFullYear()} The Elite Club · Dept. of Electronics &amp; Computer Science Engineering, AIKTC
+        <div className="pt-5 border-t border-[#F4F7FC]/15 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#F4F7FC]/55">
+          <span>
+            &copy; {new Date().getFullYear()} The Elite Club · Dept. of Electronics &amp; Computer Science Engineering, AIKTC
+          </span>
+          <Link
+            href="/admin"
+            className="inline-flex items-center gap-1.5 text-[#F4F7FC]/60 hover:text-[#F2A900] transition-colors font-semibold"
+          >
+            <FaLock className="w-3 h-3" />
+            Admin
+          </Link>
         </div>
       </div>
     </footer>
