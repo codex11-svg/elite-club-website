@@ -60,7 +60,12 @@ export default function Navbar() {
   const [topBarHeight, setTopBarHeight] = useState(0);
   const topBarRef = useRef<HTMLDivElement | null>(null);
   const pathname = usePathname();
-  const { announcement, maintenance } = useSiteContent();
+  const { announcement, maintenance, sitePages } = useSiteContent();
+  const visibleNavLinks = navLinks.filter((l) => {
+    if (l.href === "/events" && sitePages.showEvents === false) return false;
+    if (l.href === "/team" && sitePages.showTeam === false) return false;
+    return true;
+  });
 
   const bannerKey = `${announcement?.updatedAt || ""}:${announcement?.text || ""}`;
 
@@ -210,7 +215,7 @@ export default function Navbar() {
             </Link>
 
             <div className="hidden lg:flex items-center gap-1.5 bg-white border-2 border-[#091529] rounded-full px-2 py-1.5 shadow-[4px_4px_0_0_#091529]">
-              {navLinks.map((link) => {
+              {visibleNavLinks.map((link) => {
                 const isActive = pathname === link.href;
                 return (
                   <Link
@@ -276,7 +281,7 @@ export default function Navbar() {
             />
             <div className="relative pt-28 px-4" style={{ marginTop: topBarHeight > 0 ? `${topBarHeight}px` : undefined }}>
               <div className="bg-[#F4F7FC] rounded-3xl border-2 border-[#091529] shadow-[8px_8px_0_0_#091529] p-5 space-y-2">
-                {navLinks.map((link, index) => (
+                {visibleNavLinks.map((link, index) => (
                   <motion.div
                     key={link.href}
                     initial={{ opacity: 0, x: -16 }}

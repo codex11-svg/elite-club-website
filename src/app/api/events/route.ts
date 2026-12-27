@@ -1,37 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
 import { list, put } from "@vercel/blob";
+import {
+  authorizeAdminRequest,
+  hasBlobConfig,
+  readContentForAuth,
+} from "@/lib/serverAuth";
 import type { Event } from "@/types";
 
 const EVENTS_PATH = "meta/events.json";
-
-function hasBlobConfig(): boolean {
-  return Boolean(
-    process.env.BLOB_READ_WRITE_TOKEN ||
-      process.env.BLOB_STORE_ID ||
-      process.env.VERCEL_OIDC_TOKEN
-  );
-}
-
-function isAuthorized(req: NextRequest): { ok: true } | { ok: false; status: number; error: string } {
-  const expectedKey = process.env.ADMIN_UPLOAD_KEY;
-  if (!expectedKey || expectedKey.trim().length < 6) {
-    return {
-      ok: false,
-      status: 503,
-      error: "ADMIN_UPLOAD_KEY is not configured in Vercel Environment Variables.",
-    };
-  }
-
-  const providedKey = req.headers.get("x-admin-key") || "";
-  const a = Buffer.from(providedKey);
-  const b = Buffer.from(expectedKey);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return { ok: false, status: 401, error: "Invalid admin key." };
-  }
-
-  return { ok: true };
-}
 
 async function readCustomEvents(): Promise<Event[]> {
   if (!hasBlobConfig()) return [];
@@ -73,9 +49,14 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = isAuthorized(req);
+  const currentContent = await readContentForAuth();
+  const auth = authorizeAdminRequest(req, currentContent);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+  const { session } = auth;
+  if (!(session.isOwner || (!session.readOnly && session.allowedSections.includes("events")))) {
+    return NextResponse.json({ error: "Your role does not have permission to modify events." }, { status: 403 });
   }
 
   if (!hasBlobConfig()) {
@@ -145,9 +126,14 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const auth = isAuthorized(req);
+  const currentContent = await readContentForAuth();
+  const auth = authorizeAdminRequest(req, currentContent);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+  const { session } = auth;
+  if (!(session.isOwner || (!session.readOnly && session.canDelete && session.allowedSections.includes("events")))) {
+    return NextResponse.json({ error: "Your role does not have permission to modify events." }, { status: 403 });
   }
 
   if (!hasBlobConfig()) {

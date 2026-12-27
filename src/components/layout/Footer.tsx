@@ -23,7 +23,7 @@ const footerLinks = {
 };
 
 export default function Footer() {
-  const { siteInfo } = useSiteContent();
+  const { siteInfo, sitePages } = useSiteContent();
   const pathname = usePathname();
 
   if (pathname === "/admin" || pathname === "/member-login") return null;
@@ -67,7 +67,7 @@ export default function Footer() {
             <div key={title} className="lg:col-span-2">
               <h3 className="font-display text-2xl tracking-wide text-[#F2A900] mb-4">{title}</h3>
               <ul className="space-y-2.5">
-                {links.map((link) => (
+                {links.filter((link) => (link.href !== "/events" || sitePages.showEvents !== false) && (link.href !== "/team" || sitePages.showTeam !== false)).map((link) => (
                   <li key={link.label}>
                     <Link
                       href={link.href}
@@ -153,7 +153,7 @@ export default function Footer() {
 
         <div className="pt-5 border-t border-[#F4F7FC]/15 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#F4F7FC]/55">
           <span>
-            &copy; {new Date().getFullYear()} The Elite Club · Dept. of Electronics &amp; Computer Science Engineering, AIKTC
+            {sitePages.footerCopyright?.trim() || `© ${new Date().getFullYear()} The Elite Club · Dept. of Electronics & Computer Science Engineering, AIKTC`}
           </span>
           <Link
             href="/admin"

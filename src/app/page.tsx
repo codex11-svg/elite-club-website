@@ -2,12 +2,7 @@ import Hero from "@/components/sections/Hero";
 import Stats from "@/components/sections/Stats";
 import VibeCheck from "@/components/sections/VibeCheck";
 import BuildSpinner from "@/components/sections/BuildSpinner";
-import Features from "@/components/sections/Features";
-import Events from "@/components/sections/Events";
-import TechStack from "@/components/sections/TechStack";
-import Team from "@/components/sections/Team";
-import FAQ from "@/components/sections/FAQ";
-import Sponsors from "@/components/sections/Sponsors";
+import HomeSections from "@/components/layout/HomeSections";
 import Newsletter from "@/components/sections/Newsletter";
 import CTA from "@/components/sections/CTA";
 
@@ -18,12 +13,7 @@ export default function Home() {
       <Stats />
       <VibeCheck />
       <BuildSpinner />
-      <Features />
-      <Events />
-      <TechStack />
-      <Team />
-      <FAQ />
-      <Sponsors />
+      <HomeSections />
       <Newsletter />
       <CTA />
     </>

@@ -1060,7 +1060,10 @@ export default function AdminCMSPage() {
 
       const res = await fetch("/api/media", {
         method: "POST",
-        headers: { "x-admin-key": adminKey },
+        headers: {
+          "x-admin-key": adminKey,
+          ...(authUser ? { "x-admin-user": authUser } : {}),
+        },
         body: formData,
       });
       const json = await res.json();
