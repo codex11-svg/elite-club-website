@@ -289,55 +289,66 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<ContentShape>(DEFAULT_STATE);
 
   const applyServerContent = useCallback((content: Record<string, unknown>) => {
-    setState((prev) => ({
-      events: Array.isArray(content?.events) ? (content.events as Event[]) : prev.events,
-      teamMembers: Array.isArray(content?.teamMembers)
-        ? (content.teamMembers as TeamMember[])
-        : prev.teamMembers,
-      faculty: Array.isArray(content?.faculty)
-        ? (content.faculty as FacultyMember[])
-        : prev.faculty,
-      mediaGallery: Array.isArray(content?.mediaGallery)
-        ? (content.mediaGallery as MediaPost[])
-        : prev.mediaGallery,
-      faqs: Array.isArray(content?.faqs) ? (content.faqs as FAQ[]) : prev.faqs,
-      sponsors: Array.isArray(content?.sponsors) ? (content.sponsors as Sponsor[]) : prev.sponsors,
-      features: Array.isArray(content?.features)
-        ? (content.features as FeatureItem[])
-        : prev.features,
-      techStack: Array.isArray(content?.techStack) ? (content.techStack as string[]) : prev.techStack,
-      siteInfo:
-        content?.siteInfo && typeof content.siteInfo === "object"
-          ? { ...defaultSiteInfo, ...(content.siteInfo as Partial<SiteInfo>) }
-          : prev.siteInfo,
-      sitePages:
-        content?.sitePages && typeof content.sitePages === "object"
-          ? { ...defaultSitePages, ...(content.sitePages as Partial<SitePagesConfig>) }
-          : prev.sitePages,
-      announcement:
-        content?.announcement && typeof content.announcement === "object"
-          ? { ...defaultAnnouncement, ...(content.announcement as Partial<AnnouncementBanner>) }
-          : prev.announcement,
-      maintenance:
-        content?.maintenance && typeof content.maintenance === "object"
-          ? { ...defaultMaintenance, ...(content.maintenance as Partial<MaintenanceConfig>) }
-          : prev.maintenance,
-      activityLog: Array.isArray(content?.activityLog)
-        ? (content.activityLog as ActivityEntry[])
-        : prev.activityLog,
-    }));
+    setState((prev) => {
+      const next: ContentShape = {
+        events: Array.isArray(content?.events) ? (content.events as Event[]) : prev.events,
+        teamMembers: Array.isArray(content?.teamMembers)
+          ? (content.teamMembers as TeamMember[])
+          : prev.teamMembers,
+        faculty: Array.isArray(content?.faculty)
+          ? (content.faculty as FacultyMember[])
+          : prev.faculty,
+        mediaGallery: Array.isArray(content?.mediaGallery)
+          ? (content.mediaGallery as MediaPost[])
+          : prev.mediaGallery,
+        faqs: Array.isArray(content?.faqs) ? (content.faqs as FAQ[]) : prev.faqs,
+        sponsors: Array.isArray(content?.sponsors) ? (content.sponsors as Sponsor[]) : prev.sponsors,
+        features: Array.isArray(content?.features)
+          ? (content.features as FeatureItem[])
+          : prev.features,
+        techStack: Array.isArray(content?.techStack) ? (content.techStack as string[]) : prev.techStack,
+        siteInfo:
+          content?.siteInfo && typeof content.siteInfo === "object"
+            ? { ...defaultSiteInfo, ...(content.siteInfo as Partial<SiteInfo>) }
+            : prev.siteInfo,
+        sitePages:
+          content?.sitePages && typeof content.sitePages === "object"
+            ? { ...defaultSitePages, ...(content.sitePages as Partial<SitePagesConfig>) }
+            : prev.sitePages,
+        announcement:
+          content?.announcement && typeof content.announcement === "object"
+            ? { ...defaultAnnouncement, ...(content.announcement as Partial<AnnouncementBanner>) }
+            : prev.announcement,
+        maintenance:
+          content?.maintenance && typeof content.maintenance === "object"
+            ? { ...defaultMaintenance, ...(content.maintenance as Partial<MaintenanceConfig>) }
+            : prev.maintenance,
+        activityLog: Array.isArray(content?.activityLog)
+          ? (content.activityLog as ActivityEntry[])
+          : prev.activityLog,
+      };
+      writeCachedContent(next);
+      return next;
+    });
   }, []);
 
   const patchSection = useCallback(
     <K extends keyof ContentShape>(section: K, value: ContentShape[K]) => {
-      setState((prev) => ({ ...prev, [section]: value }));
+      setState((prev) => {
+        const next = { ...prev, [section]: value };
+        writeCachedContent(next);
+        return next;
+      });
     },
     []
   );
 
   const refreshContent = useCallback(async () => {
     const next = await fetchMergedContent();
-    if (next) setState(next);
+    if (next) {
+      setState(next);
+      writeCachedContent(next);
+    }
   }, []);
 
   useEffect(() => {

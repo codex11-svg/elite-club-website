@@ -187,14 +187,17 @@ export default function FacultyManager({
     );
   };
 
-  const handleMove = (idx: number, dir: -1 | 1) => {
+  const handleMoveById = (id: number, dir: -1 | 1) => {
     if (readOnly) return;
-    const target = idx + dir;
-    if (target < 0 || target >= faculty.length) return;
+    const visibleIdx = filtered.findIndex((f) => f.id === id);
+    const neighbor = filtered[visibleIdx + dir];
+    if (visibleIdx < 0 || !neighbor) return;
+    const fromIdx = faculty.findIndex((f) => f.id === id);
+    const toIdx = faculty.findIndex((f) => f.id === neighbor.id);
+    if (fromIdx < 0 || toIdx < 0) return;
     const prev = faculty;
     const next = [...faculty];
-    const [moved] = next.splice(idx, 1);
-    next.splice(target, 0, moved);
+    [next[fromIdx], next[toIdx]] = [next[toIdx], next[fromIdx]];
     onSave(next, prev, "Reordered faculty list", true);
   };
 
@@ -275,8 +278,7 @@ export default function FacultyManager({
         </div>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {filtered.map((member) => {
-            const realIndex = faculty.findIndex((f) => f.id === member.id);
+          {filtered.map((member, visibleIdx) => {
             const hidden = member.isVisible === false;
             return (
               <div
@@ -359,8 +361,8 @@ export default function FacultyManager({
                       </button>
                       <button
                         type="button"
-                        disabled={realIndex <= 0}
-                        onClick={() => handleMove(realIndex, -1)}
+                        disabled={visibleIdx <= 0}
+                        onClick={() => handleMoveById(member.id, -1)}
                         className="p-1.5 rounded-lg bg-[#F4F7FC] text-[#091529] border-2 border-[#091529]/20 hover:border-[#091529] disabled:opacity-30 cursor-pointer"
                         title="Move up"
                       >
@@ -368,8 +370,8 @@ export default function FacultyManager({
                       </button>
                       <button
                         type="button"
-                        disabled={realIndex === -1 || realIndex >= faculty.length - 1}
-                        onClick={() => handleMove(realIndex, 1)}
+                        disabled={visibleIdx >= filtered.length - 1}
+                        onClick={() => handleMoveById(member.id, 1)}
                         className="p-1.5 rounded-lg bg-[#F4F7FC] text-[#091529] border-2 border-[#091529]/20 hover:border-[#091529] disabled:opacity-30 cursor-pointer"
                         title="Move down"
                       >

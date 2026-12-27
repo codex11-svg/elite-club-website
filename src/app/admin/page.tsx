@@ -1264,16 +1264,36 @@ export default function AdminCMSPage() {
     return copy;
   };
 
+function moveInVisibleList<T extends { id: number }>(
+  fullList: T[],
+  visibleList: T[],
+  itemId: number,
+  dir: -1 | 1
+): T[] {
+  const visIdx = visibleList.findIndex((x) => x.id === itemId);
+  const neighbor = visibleList[visIdx + dir];
+  if (visIdx < 0 || !neighbor) return fullList;
+  const fromIdx = fullList.findIndex((x) => x.id === itemId);
+  const toIdx = fullList.findIndex((x) => x.id === neighbor.id);
+  if (fromIdx < 0 || toIdx < 0) return fullList;
+  const copy = [...fullList];
+  [copy[fromIdx], copy[toIdx]] = [copy[toIdx], copy[fromIdx]];
+  return copy;
+}
+
   const handleExportBackup = () => {
     const payload = {
       exportedAt: new Date().toISOString(),
       events: eventsDraft,
       teamMembers: teamDraft,
+      faculty: site.faculty,
+      mediaGallery: site.mediaGallery,
       faqs: faqsDraft,
       sponsors: sponsorsDraft,
       features: featuresDraft,
       techStack: stackDraft,
       siteInfo: infoDraft,
+      sitePages: site.sitePages,
       announcement: bannerDraft,
       maintenance: maintenanceDraft,
     };
@@ -1370,11 +1390,14 @@ export default function AdminCMSPage() {
       const summary: string[] = [];
       if (Array.isArray(parsed.events)) summary.push(`${parsed.events.length} events`);
       if (Array.isArray(parsed.teamMembers)) summary.push(`${parsed.teamMembers.length} team members`);
+      if (Array.isArray(parsed.faculty)) summary.push(`${parsed.faculty.length} faculty`);
+      if (Array.isArray(parsed.mediaGallery)) summary.push(`${parsed.mediaGallery.length} media posts`);
       if (Array.isArray(parsed.faqs)) summary.push(`${parsed.faqs.length} FAQs`);
       if (Array.isArray(parsed.sponsors)) summary.push(`${parsed.sponsors.length} partners`);
       if (Array.isArray(parsed.features)) summary.push(`${parsed.features.length} tracks`);
       if (Array.isArray(parsed.techStack)) summary.push(`${parsed.techStack.length} tech pills`);
       if (parsed.siteInfo && typeof parsed.siteInfo === "object") summary.push("Club Info");
+      if (parsed.sitePages && typeof parsed.sitePages === "object") summary.push("Site Pages");
       if (parsed.announcement && typeof parsed.announcement === "object")
         summary.push("Announcement Banner");
       if (parsed.maintenance && typeof parsed.maintenance === "object")
@@ -1486,19 +1509,27 @@ export default function AdminCMSPage() {
 
   const handleClearLog = async () => {
     if (!adminKey || !window.confirm("Clear all activity log history?")) return;
+    const prevLog = site.activityLog;
     site.patchSection("activityLog", []);
     try {
-      await fetch("/api/content", {
+      const res = await fetch("/api/content", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-admin-key": adminKey,
-            ...(authUser ? { "x-admin-user": authUser } : {}),
+          ...(authUser ? { "x-admin-user": authUser } : {}),
         },
         body: JSON.stringify({ action: "clearLog" }),
       });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        site.patchSection("activityLog", prevLog);
+        pushToast("err", err.error || "Failed to clear log.");
+        return;
+      }
       pushToast("ok", "Activity log cleared.");
     } catch {
+      site.patchSection("activityLog", prevLog);
       pushToast("err", "Failed to clear log.");
     }
   };
@@ -2085,7 +2116,7 @@ export default function AdminCMSPage() {
                     </button>
                     <button
                       onClick={() => {
-                        setEventFilter("all");
+                        setEventFilter("missing_poster");
                         setTab("events");
                       }}
                       className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F4F7FC] hover:bg-[#E4ECFA] border-2 border-[#091529]/15 text-xs font-bold cursor-pointer"
@@ -2103,7 +2134,7 @@ export default function AdminCMSPage() {
                     </button>
                     <button
                       onClick={() => {
-                        setEventFilter("upcoming");
+                        setEventFilter("missing_link");
                         setTab("events");
                       }}
                       className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F4F7FC] hover:bg-[#E4ECFA] border-2 border-[#091529]/15 text-xs font-bold cursor-pointer"
@@ -2874,7 +2905,7 @@ export default function AdminCMSPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#091529]/10">
-                        {visibleEvents.map((ev) => (
+                        {visibleEvents.map((ev, visIdx) => (
                           <tr key={ev.id} className="hover:bg-[#F4F7FC]">
                             <td className="p-3">
                               <input
@@ -2921,6 +2952,40 @@ export default function AdminCMSPage() {
                                 </a>
                               )}
                               <button
+                                disabled={visIdx <= 0}
+                                onClick={() => {
+                                  if (eventSort !== "custom") {
+                                    setEventSort("custom");
+                                    pushToast("info", "Switched event sort to Custom order.");
+                                  }
+                                  const baseList = eventSort === "custom" ? visibleEvents : eventsDraft;
+                                  const next = moveInVisibleList(eventsDraft, baseList, ev.id, -1);
+                                  if (next === eventsDraft) return;
+                                  void optimisticSave("events", next, eventsDraft, "Moved event up", { applyLocal: setEventsDraft });
+                                }}
+                                title="Move up"
+                                className="px-1.5 py-1 rounded border border-[#091529]/25 disabled:opacity-30 cursor-pointer inline-flex items-center align-middle"
+                              >
+                                <FaArrowUp className="w-2.5 h-2.5" />
+                              </button>
+                              <button
+                                disabled={visIdx >= visibleEvents.length - 1}
+                                onClick={() => {
+                                  if (eventSort !== "custom") {
+                                    setEventSort("custom");
+                                    pushToast("info", "Switched event sort to Custom order.");
+                                  }
+                                  const baseList = eventSort === "custom" ? visibleEvents : eventsDraft;
+                                  const next = moveInVisibleList(eventsDraft, baseList, ev.id, 1);
+                                  if (next === eventsDraft) return;
+                                  void optimisticSave("events", next, eventsDraft, "Moved event down", { applyLocal: setEventsDraft });
+                                }}
+                                title="Move down"
+                                className="px-1.5 py-1 rounded border border-[#091529]/25 disabled:opacity-30 cursor-pointer inline-flex items-center align-middle"
+                              >
+                                <FaArrowDown className="w-2.5 h-2.5" />
+                              </button>
+                              <button
                                 onClick={() => setEditingEvent({ ...ev })}
                                 className="px-2 py-1 rounded border border-[#091529]/25 font-bold cursor-pointer"
                               >
@@ -2948,7 +3013,7 @@ export default function AdminCMSPage() {
                   </div>
                 ) : (
                   <div className="divide-y divide-[#091529]/15">
-                    {visibleEvents.map((ev) => {
+                    {visibleEvents.map((ev, visIdx) => {
                       const realIdx = eventsDraft.findIndex((x) => x.id === ev.id);
                       const checked = selectedEventIds.includes(ev.id);
                       const cap = ev.spots ?? ev.capacity ?? 60;
@@ -3275,31 +3340,45 @@ export default function AdminCMSPage() {
                                 <FaClone className="w-3 h-3" /> Clone
                               </button>
                               <button
-                                disabled={realIdx <= 0}
-                                onClick={() =>
+                                disabled={visIdx <= 0}
+                                onClick={() => {
+                                  if (eventSort !== "custom") {
+                                    setEventSort("custom");
+                                    pushToast("info", "Switched event sort to Custom order.");
+                                  }
+                                  const next = moveInVisibleList(eventsDraft, visibleEvents, ev.id, -1);
+                                  if (next === eventsDraft) return;
                                   void optimisticSave(
                                     "events",
-                                    moveItem(eventsDraft, realIdx, -1),
+                                    next,
                                     eventsDraft,
                                     "Moved event up",
                                     { applyLocal: setEventsDraft }
-                                  )
-                                }
+                                  );
+                                }}
+                                title="Move up"
                                 className="p-1.5 rounded-lg border border-[#091529]/25 disabled:opacity-30 cursor-pointer"
                               >
                                 <FaArrowUp className="w-2.5 h-2.5" />
                               </button>
                               <button
-                                disabled={realIdx === eventsDraft.length - 1}
-                                onClick={() =>
+                                disabled={visIdx >= visibleEvents.length - 1}
+                                onClick={() => {
+                                  if (eventSort !== "custom") {
+                                    setEventSort("custom");
+                                    pushToast("info", "Switched event sort to Custom order.");
+                                  }
+                                  const next = moveInVisibleList(eventsDraft, visibleEvents, ev.id, 1);
+                                  if (next === eventsDraft) return;
                                   void optimisticSave(
                                     "events",
-                                    moveItem(eventsDraft, realIdx, 1),
+                                    next,
                                     eventsDraft,
                                     "Moved event down",
                                     { applyLocal: setEventsDraft }
-                                  )
-                                }
+                                  );
+                                }}
+                                title="Move down"
                                 className="p-1.5 rounded-lg border border-[#091529]/25 disabled:opacity-30 cursor-pointer"
                               >
                                 <FaArrowDown className="w-2.5 h-2.5" />
@@ -3837,7 +3916,7 @@ export default function AdminCMSPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#091529]/10">
-                        {visibleTeam.map((m) => (
+                        {visibleTeam.map((m, visIdx) => (
                           <tr key={m.id} className="hover:bg-[#F4F7FC]">
                             <td className="p-3">
                               <input
@@ -3863,6 +3942,38 @@ export default function AdminCMSPage() {
                               )}
                             </td>
                             <td className="p-3 text-right whitespace-nowrap space-x-1.5">
+                              <button
+                                disabled={visIdx <= 0}
+                                onClick={() => {
+                                  if (teamSort !== "custom") {
+                                    setTeamSort("custom");
+                                    pushToast("info", "Switched team sort to Custom order.");
+                                  }
+                                  const next = moveInVisibleList(teamDraft, visibleTeam, m.id, -1);
+                                  if (next === teamDraft) return;
+                                  void optimisticSave("teamMembers", next, teamDraft, "Reordered team", { applyLocal: setTeamDraft });
+                                }}
+                                title="Move up"
+                                className="px-1.5 py-1 rounded border border-[#091529]/25 disabled:opacity-30 cursor-pointer inline-flex items-center align-middle"
+                              >
+                                <FaArrowUp className="w-2.5 h-2.5" />
+                              </button>
+                              <button
+                                disabled={visIdx >= visibleTeam.length - 1}
+                                onClick={() => {
+                                  if (teamSort !== "custom") {
+                                    setTeamSort("custom");
+                                    pushToast("info", "Switched team sort to Custom order.");
+                                  }
+                                  const next = moveInVisibleList(teamDraft, visibleTeam, m.id, 1);
+                                  if (next === teamDraft) return;
+                                  void optimisticSave("teamMembers", next, teamDraft, "Reordered team", { applyLocal: setTeamDraft });
+                                }}
+                                title="Move down"
+                                className="px-1.5 py-1 rounded border border-[#091529]/25 disabled:opacity-30 cursor-pointer inline-flex items-center align-middle"
+                              >
+                                <FaArrowDown className="w-2.5 h-2.5" />
+                              </button>
                               <button
                                 onClick={() => setEditingMember({ ...m })}
                                 className="px-2 py-1 rounded border border-[#091529]/25 font-bold cursor-pointer"
@@ -3891,7 +4002,7 @@ export default function AdminCMSPage() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 p-4">
-                    {visibleTeam.map((m) => {
+                    {visibleTeam.map((m, visIdx) => {
                       const realIdx = teamDraft.findIndex((x) => x.id === m.id);
                       const checked = selectedTeamIds.includes(m.id);
                       return (
@@ -4049,31 +4160,45 @@ export default function AdminCMSPage() {
                               <FaClone className="w-2.5 h-2.5" />
                             </button>
                             <button
-                              disabled={realIdx <= 0}
-                              onClick={() =>
+                              disabled={visIdx <= 0}
+                              onClick={() => {
+                                if (teamSort !== "custom") {
+                                  setTeamSort("custom");
+                                  pushToast("info", "Switched team sort to Custom order.");
+                                }
+                                const next = moveInVisibleList(teamDraft, visibleTeam, m.id, -1);
+                                if (next === teamDraft) return;
                                 void optimisticSave(
                                   "teamMembers",
-                                  moveItem(teamDraft, realIdx, -1),
+                                  next,
                                   teamDraft,
                                   "Reordered team",
                                   { applyLocal: setTeamDraft }
-                                )
-                              }
+                                );
+                              }}
+                              title="Move up"
                               className="p-1.5 rounded-lg bg-white border border-[#091529]/25 disabled:opacity-30 cursor-pointer"
                             >
                               <FaArrowUp className="w-2.5 h-2.5" />
                             </button>
                             <button
-                              disabled={realIdx === teamDraft.length - 1}
-                              onClick={() =>
+                              disabled={visIdx >= visibleTeam.length - 1}
+                              onClick={() => {
+                                if (teamSort !== "custom") {
+                                  setTeamSort("custom");
+                                  pushToast("info", "Switched team sort to Custom order.");
+                                }
+                                const next = moveInVisibleList(teamDraft, visibleTeam, m.id, 1);
+                                if (next === teamDraft) return;
                                 void optimisticSave(
                                   "teamMembers",
-                                  moveItem(teamDraft, realIdx, 1),
+                                  next,
                                   teamDraft,
                                   "Reordered team",
                                   { applyLocal: setTeamDraft }
-                                )
-                              }
+                                );
+                              }}
+                              title="Move down"
                               className="p-1.5 rounded-lg bg-white border border-[#091529]/25 disabled:opacity-30 cursor-pointer"
                             >
                               <FaArrowDown className="w-2.5 h-2.5" />
@@ -4791,7 +4916,7 @@ export default function AdminCMSPage() {
                 className="w-full px-3 py-2 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-sm"
               />
               <div className="space-y-3">
-                {filteredFaqs.map((faq) => {
+                {filteredFaqs.map((faq, visIdx) => {
                   const idx = faqsDraft.findIndex((f) => f.id === faq.id);
                   return (
                     <div
@@ -4812,9 +4937,9 @@ export default function AdminCMSPage() {
                           className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-sm font-bold"
                         />
                         <button
-                          disabled={idx === 0}
+                          disabled={visIdx <= 0}
                           onClick={() => {
-                            setFaqsDraft(moveItem(faqsDraft, idx, -1));
+                            setFaqsDraft(moveInVisibleList(faqsDraft, filteredFaqs, faq.id, -1));
                             markDirty("faqs");
                           }}
                           className="p-2 rounded-lg bg-white border border-[#091529]/20 disabled:opacity-30 cursor-pointer"
@@ -4822,9 +4947,9 @@ export default function AdminCMSPage() {
                           <FaArrowUp className="w-3 h-3" />
                         </button>
                         <button
-                          disabled={idx === faqsDraft.length - 1}
+                          disabled={visIdx >= filteredFaqs.length - 1}
                           onClick={() => {
-                            setFaqsDraft(moveItem(faqsDraft, idx, 1));
+                            setFaqsDraft(moveInVisibleList(faqsDraft, filteredFaqs, faq.id, 1));
                             markDirty("faqs");
                           }}
                           className="p-2 rounded-lg bg-white border border-[#091529]/20 disabled:opacity-30 cursor-pointer"
@@ -4945,7 +5070,7 @@ export default function AdminCMSPage() {
                 ))}
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {filteredPartners.map((p) => {
+                {filteredPartners.map((p, visIdx) => {
                   const idx = sponsorsDraft.findIndex((s) => s.id === p.id);
                   return (
                     <div
@@ -4982,9 +5107,9 @@ export default function AdminCMSPage() {
                           ))}
                         </select>
                         <button
-                          disabled={idx === 0}
+                          disabled={visIdx <= 0}
                           onClick={() => {
-                            setSponsorsDraft(moveItem(sponsorsDraft, idx, -1));
+                            setSponsorsDraft(moveInVisibleList(sponsorsDraft, filteredPartners, p.id, -1));
                             markDirty("partners");
                           }}
                           className="p-1.5 rounded-lg bg-white border border-[#091529]/20 disabled:opacity-30 cursor-pointer"
@@ -4992,9 +5117,9 @@ export default function AdminCMSPage() {
                           <FaArrowUp className="w-2.5 h-2.5" />
                         </button>
                         <button
-                          disabled={idx === sponsorsDraft.length - 1}
+                          disabled={visIdx >= filteredPartners.length - 1}
                           onClick={() => {
-                            setSponsorsDraft(moveItem(sponsorsDraft, idx, 1));
+                            setSponsorsDraft(moveInVisibleList(sponsorsDraft, filteredPartners, p.id, 1));
                             markDirty("partners");
                           }}
                           className="p-1.5 rounded-lg bg-white border border-[#091529]/20 disabled:opacity-30 cursor-pointer"
@@ -5555,7 +5680,7 @@ export default function AdminCMSPage() {
                       onClick={() => {
                         const diag = {
                           exportedAt: new Date().toISOString(),
-                          cms: { events: eventsDraft, teamMembers: teamDraft, faqs: faqsDraft, sponsors: sponsorsDraft, features: featuresDraft, techStack: stackDraft, siteInfo: infoDraft, announcement: bannerDraft, maintenance: maintenanceDraft },
+                          cms: { events: eventsDraft, teamMembers: teamDraft, faculty: site.faculty, mediaGallery: site.mediaGallery, faqs: faqsDraft, sponsors: sponsorsDraft, features: featuresDraft, techStack: stackDraft, siteInfo: infoDraft, sitePages: site.sitePages, announcement: bannerDraft, maintenance: maintenanceDraft },
                           workspace: {
                             tasks: localStorage.getItem("elite_ws_tasks"),
                             notes: localStorage.getItem("elite_ws_notes"),
