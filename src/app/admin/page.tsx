@@ -1492,7 +1492,7 @@ export default function AdminCMSPage() {
   // --- SIGN-IN SCREEN ---
   if (!adminKey) {
     return (
-      <main className="min-h-screen w-full bg-[#F4F7FC] crav-grain flex items-center justify-center p-4">
+      <main className="min-h-[100dvh] w-full bg-[#F4F7FC] crav-grain flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-white border-2 border-[#091529] rounded-3xl shadow-[8px_8px_0px_0px_#091529] p-7 sm:p-8">
           <div className="flex items-center gap-3 mb-5">
             <div className="w-12 h-12 rounded-2xl bg-[#1246B5] text-[#F2A900] border-2 border-[#091529] shadow-[3px_3px_0px_0px_#091529] flex items-center justify-center shrink-0">
@@ -1757,7 +1757,7 @@ export default function AdminCMSPage() {
     mediaSort !== "newest";
 
   return (
-    <main className={`min-h-screen crav-grain pt-6 pb-28 px-4 transition-colors ${darkAdmin ? "bg-[#091529]/95" : "bg-[#F4F7FC]"}`}>
+    <main className={`min-h-[100dvh] crav-grain pt-6 pb-28 px-4 transition-colors ${darkAdmin ? "bg-[#091529]/95" : "bg-[#F4F7FC]"}`}>
       <div className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-6 items-start">
         {/* Sidebar */}
         <aside

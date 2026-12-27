@@ -59,7 +59,7 @@ export default function ContactPage() {
   };
 
   return (
-    <div className="pt-28 pb-20 bg-[#F4F7FC] crav-grain min-h-screen">
+    <div className="pt-28 pb-20 bg-[#F4F7FC] crav-grain min-h-[100dvh]">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         <motion.div
           initial={{ opacity: 0, y: 20 }}

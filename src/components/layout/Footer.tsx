@@ -30,7 +30,7 @@ export default function Footer() {
 
   return (
     <footer className="relative bg-[#091529] text-[#F4F7FC] border-t-4 border-[#1246B5] overflow-hidden">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-10">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-[max(2.5rem,env(safe-area-inset-bottom,0px))]">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 pb-14 border-b border-[#F4F7FC]/15">
           {/* Brand */}
           <div className="lg:col-span-5">

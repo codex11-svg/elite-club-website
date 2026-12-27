@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Analytics } from "@vercel/analytics/react";
 import { Mouse_Memoirs, DM_Sans } from "next/font/google";
@@ -22,6 +22,14 @@ const dmSans = DM_Sans({
   variable: "--font-dm-sans",
   display: "swap",
 });
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: "cover",
+  themeColor: "#1246B5",
+};
 
 export const metadata: Metadata = {
   title: "The Elite Club | AIKTC — Dept. of Electronics & Computer Science",
@@ -51,11 +59,11 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${mouseMemoirs.variable} ${dmSans.variable}`}>
-      <body className="bg-[#F4F7FC] text-[#091529] antialiased min-h-screen overflow-x-hidden">
+      <body className="bg-[#F4F7FC] text-[#091529] antialiased min-h-[100dvh] overflow-x-clip">
         <SiteContentProvider>
           <ScrollProgress />
           <Navbar />
-          <main>{children}</main>
+          <main className="w-full min-w-0">{children}</main>
           <Footer />
           <ScrollToTop />
         </SiteContentProvider>

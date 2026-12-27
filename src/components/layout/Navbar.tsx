@@ -139,7 +139,7 @@ export default function Navbar() {
         initial={{ y: -100 }}
         animate={{ y: 0 }}
         transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-        className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+        className={`fixed top-0 left-0 right-0 z-50 pt-[env(safe-area-inset-top,0px)] transition-all duration-300 ${
           isScrolled
             ? "bg-[#F4F7FC]/95 backdrop-blur-md border-b-2 border-[#091529] shadow-[0_4px_0_0_rgba(17,17,17,0.08)]"
             : "bg-[#F4F7FC]/90 backdrop-blur-sm border-b border-[#091529]/10"

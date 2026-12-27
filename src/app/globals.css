@@ -80,16 +80,143 @@
   }
 }
 
+/* ==========================================================================
+   Base Fluid Viewport, Safe Areas & Cross-OS Rendering (280px – 2560px+)
+   ========================================================================== */
 html {
   scroll-behavior: smooth;
   background-color: #F4F7FC;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
   background-color: #F4F7FC;
   color: #091529;
   font-family: var(--font-dm-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
-  overflow-x: hidden;
+  min-height: 100svh;
+  min-height: 100dvh;
+  overflow-x: clip;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Prevent horizontal overflow on ultra-narrow screens (Z Flip/Fold cover 280px) */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+img,
+video,
+iframe {
+  max-width: 100%;
+}
+
+/* Ultrawide content cap (macOS iMac/Studio Display, Windows 4K/ultrawide) */
+.site-container {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-inline: clamp(0.75rem, 3vw, 2rem);
+}
+
+/* Fluid auto-fit responsive card grid */
+.responsive-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: clamp(0.875rem, 2.5vw, 1.5rem);
+}
+
+/* Fluid typography for crisp scaling across Windows 125%/150% DPI & Retina */
+.fluid-hero-title {
+  font-size: clamp(2.15rem, 7vw, 5.25rem);
+  line-height: 0.96;
+  overflow-wrap: break-word;
+}
+
+.fluid-section-title {
+  font-size: clamp(1.75rem, 4.5vw, 3.5rem);
+  line-height: 1.02;
+  overflow-wrap: break-word;
+}
+
+/* WebKit/Safari backdrop-filter compatibility */
+.backdrop-blur-xs,
+.backdrop-blur-sm,
+.backdrop-blur-md,
+.backdrop-blur-lg {
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* Prevent iOS Safari auto-zoom on form field focus (requires >=16px) */
+@media (max-width: 767px), (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Accessible minimum touch targets on touchscreens (iOS, Android, iPad, Fold) */
+@media (pointer: coarse) {
+  button,
+  [role="button"],
+  nav a {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* Crisp keyboard focus states for macOS & Windows */
+:focus-visible {
+  outline: 3px solid #F2A900;
+  outline-offset: 2px;
+}
+
+/* Ultra-narrow foldable cover screens (280px – 340px) */
+@media (max-width: 340px) {
+  h1,
+  h2,
+  h3 {
+    overflow-wrap: anywhere;
+  }
+
+  .crav-sticker {
+    box-shadow: 4px 4px 0px 0px #091529;
+  }
+
+  .crav-sticker-sm {
+    box-shadow: 3px 3px 0px 0px #091529;
+  }
+}
+
+/* Dual-screen & foldable hinge support (Surface Duo / unfolded Z Fold) */
+@media (horizontal-viewport-segments: 2) {
+  .foldable-split {
+    display: grid;
+    grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+    column-gap: max(24px, calc(100vw - env(viewport-segment-width 0 0) - env(viewport-segment-width 1 0)));
+  }
+
+  .site-container {
+    padding-inline: 1.5rem;
+  }
+}
+
+@media (vertical-viewport-segments: 2) {
+  .flex-mode-top {
+    max-height: env(viewport-segment-height 0 0);
+    overflow-y: auto;
+  }
+
+  .flex-mode-bottom {
+    max-height: env(viewport-segment-height 0 1);
+    overflow-y: auto;
+  }
 }
 
 ::selection {
@@ -108,20 +235,28 @@ body {
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.crav-sticker:hover {
-  transform: translate(-3px, -3px);
-  box-shadow: 9px 9px 0px 0px #091529;
-}
-
 .crav-sticker-sm {
   border: 2px solid #091529;
   box-shadow: 4px 4px 0px 0px #091529;
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.crav-sticker-sm:hover {
-  transform: translate(-2px, -2px);
-  box-shadow: 6px 6px 0px 0px #091529;
+/* Hover effects ONLY on devices with true fine pointer (prevents sticky hover on touch) */
+@media (hover: hover) and (pointer: fine) {
+  .crav-sticker:hover {
+    transform: translate(-3px, -3px);
+    box-shadow: 9px 9px 0px 0px #091529;
+  }
+
+  .crav-sticker-sm:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0px 0px #091529;
+  }
+
+  .animate-marquee:hover,
+  .animate-marquee-reverse:hover {
+    animation-play-state: paused;
+  }
 }
 
 .crav-grain {
@@ -190,9 +325,19 @@ body {
   animation: marquee-reverse 28s linear infinite;
 }
 
-.animate-marquee:hover,
-.animate-marquee-reverse:hover {
-  animation-play-state: paused;
+/* Respect OS reduced-motion preference */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-marquee,
+  .animate-marquee-reverse,
+  .animate-gradient-text,
+  .btn-shimmer::after,
+  .creator-glow-border {
+    animation: none !important;
+  }
 }
 
 ::-webkit-scrollbar {

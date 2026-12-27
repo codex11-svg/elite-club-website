@@ -27,7 +27,7 @@ export default function AdminError({
   };
 
   return (
-    <main className="min-h-screen bg-[#F4F7FC] pt-32 pb-20 px-4">
+    <main className="min-h-[100dvh] bg-[#F4F7FC] pt-32 pb-20 px-4">
       <div className="max-w-md mx-auto bg-white border-2 border-[#091529] rounded-3xl shadow-[6px_6px_0px_0px_#091529] p-8 space-y-5">
         <div>
           <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#1246B5]">

@@ -86,7 +86,7 @@ export default function AboutPage() {
   const currentPillar = pillars.find((p) => p.id === activePillar)!;
 
   return (
-    <div className="pt-28 pb-20 bg-[#F4F7FC] crav-grain min-h-screen">
+    <div className="pt-28 pb-20 bg-[#F4F7FC] crav-grain min-h-[100dvh]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Hero Header */}
         <motion.div

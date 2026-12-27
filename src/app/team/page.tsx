@@ -76,7 +76,7 @@ export default function TeamPage() {
   const currentGen = generations.find((g) => g.id === activeGen)!;
 
   return (
-    <div className="pt-28 pb-20 bg-[#F4F7FC] crav-grain min-h-screen">
+    <div className="pt-28 pb-20 bg-[#F4F7FC] crav-grain min-h-[100dvh]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
