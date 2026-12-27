@@ -31,6 +31,14 @@ function isAuthorized(req: NextRequest): { ok: true } | { ok: false; status: num
   return { ok: true };
 }
 
+function hasBlobConfig(): boolean {
+  return Boolean(
+    process.env.BLOB_READ_WRITE_TOKEN ||
+      process.env.BLOB_STORE_ID ||
+      process.env.VERCEL_OIDC_TOKEN
+  );
+}
+
 function sanitizeName(raw: string): string {
   return raw
     .toLowerCase()
@@ -59,9 +67,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+  if (!hasBlobConfig()) {
     return NextResponse.json(
-      { error: "BLOB_READ_WRITE_TOKEN is not configured in Vercel Environment Variables." },
+      { error: "Vercel Blob is not connected. Connect a Blob store under Storage." },
       { status: 503 }
     );
   }
@@ -95,9 +103,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+  if (!hasBlobConfig()) {
     return NextResponse.json(
-      { error: "BLOB_READ_WRITE_TOKEN is not configured in Vercel Environment Variables." },
+      { error: "Vercel Blob is not connected. Connect a Blob store under Storage." },
       { status: 503 }
     );
   }
@@ -159,9 +167,9 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+  if (!hasBlobConfig()) {
     return NextResponse.json(
-      { error: "BLOB_READ_WRITE_TOKEN is not configured in Vercel Environment Variables." },
+      { error: "Vercel Blob is not connected. Connect a Blob store under Storage." },
       { status: 503 }
     );
   }
