@@ -1,0 +1,182 @@
+import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
+import { put, list, del } from "@vercel/blob";
+
+const ALLOWED_CATEGORIES = new Set(["events", "team"]);
+const ALLOWED_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+function isAuthorized(req: NextRequest): { ok: true } | { ok: false; status: number; error: string } {
+  const expectedKey = process.env.ADMIN_UPLOAD_KEY;
+  if (!expectedKey || expectedKey.trim().length < 6) {
+    return {
+      ok: false,
+      status: 503,
+      error: "Server upload key is not configured. Set ADMIN_UPLOAD_KEY in Vercel Environment Variables.",
+    };
+  }
+
+  const providedKey = req.headers.get("x-admin-key") || "";
+  const a = Buffer.from(providedKey);
+  const b = Buffer.from(expectedKey);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { ok: false, status: 401, error: "Invalid admin key." };
+  }
+
+  return { ok: true };
+}
+
+function sanitizeName(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/\.[^/.]+$/, "")
+    .replace(/[^a-z0-9-_]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 60) || "image";
+}
+
+function getExtension(mimeType: string, originalName: string): string {
+  const extMap: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+  };
+  if (extMap[mimeType]) return extMap[mimeType];
+  const match = originalName.toLowerCase().match(/\.(jpg|jpeg|png|webp|gif)$/);
+  return match ? (match[1] === "jpeg" ? "jpg" : match[1]) : "jpg";
+}
+
+export async function GET(req: NextRequest) {
+  const auth = isAuthorized(req);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    return NextResponse.json(
+      { error: "BLOB_READ_WRITE_TOKEN is not configured in Vercel Environment Variables." },
+      { status: 503 }
+    );
+  }
+
+  const category = req.nextUrl.searchParams.get("category") || "events";
+  if (!ALLOWED_CATEGORIES.has(category)) {
+    return NextResponse.json({ error: "Invalid category." }, { status: 400 });
+  }
+
+  try {
+    const { blobs } = await list({ prefix: `${category}/` });
+    const sorted = blobs
+      .map((blob) => ({
+        url: blob.url,
+        pathname: blob.pathname,
+        size: blob.size,
+        uploadedAt: blob.uploadedAt,
+      }))
+      .sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
+
+    return NextResponse.json({ blobs: sorted });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to list images.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const auth = isAuthorized(req);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    return NextResponse.json(
+      { error: "BLOB_READ_WRITE_TOKEN is not configured in Vercel Environment Variables." },
+      { status: 503 }
+    );
+  }
+
+  try {
+    const formData = await req.formData();
+    const file = formData.get("file");
+    const category = String(formData.get("category") || "events");
+    const label = String(formData.get("label") || "");
+
+    if (!ALLOWED_CATEGORIES.has(category)) {
+      return NextResponse.json({ error: "Category must be 'events' or 'team'." }, { status: 400 });
+    }
+
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: "No image file provided." }, { status: 400 });
+    }
+
+    if (!ALLOWED_MIME_TYPES.has(file.type)) {
+      return NextResponse.json(
+        { error: "Only JPG, PNG, WebP, or GIF images are allowed." },
+        { status: 400 }
+      );
+    }
+
+    if (file.size > MAX_FILE_SIZE_BYTES) {
+      return NextResponse.json(
+        { error: "Image must be 5 MB or smaller." },
+        { status: 400 }
+      );
+    }
+
+    const baseName = sanitizeName(label.trim() || file.name);
+    const ext = getExtension(file.type, file.name);
+    const timestamp = Date.now().toString(36);
+    const pathname = `${category}/${baseName}-${timestamp}.${ext}`;
+
+    const blob = await put(pathname, file, {
+      access: "public",
+      contentType: file.type,
+      addRandomSuffix: false,
+    });
+
+    return NextResponse.json({
+      url: blob.url,
+      pathname: blob.pathname,
+      category,
+      size: file.size,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Upload failed.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const auth = isAuthorized(req);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    return NextResponse.json(
+      { error: "BLOB_READ_WRITE_TOKEN is not configured in Vercel Environment Variables." },
+      { status: 503 }
+    );
+  }
+
+  try {
+    const body = (await req.json()) as { url?: string };
+    const url = body?.url || "";
+    if (!url || (!url.includes("/events/") && !url.includes("/team/"))) {
+      return NextResponse.json({ error: "Invalid blob URL." }, { status: 400 });
+    }
+
+    await del(url);
+    return NextResponse.json({ deleted: true });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Delete failed.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
