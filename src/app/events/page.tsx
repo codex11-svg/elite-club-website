@@ -4,7 +4,7 @@ import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { FaFilter, FaSearch } from "react-icons/fa";
 import EventCard from "@/components/cards/EventCard";
-import { events } from "@/lib/data";
+import { useLiveEvents } from "@/lib/useLiveEvents";
 import { useMediaAssignments } from "@/lib/useMediaAssignments";
 
 const eventTypes = ["All", "Hackathon", "Workshop", "Bootcamp", "Seminar", "Competition"];
@@ -13,9 +13,10 @@ export default function EventsPage() {
   const [selectedType, setSelectedType] = useState("All");
   const [showPast, setShowPast] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-
+  const allEvents = useLiveEvents();
   const assignments = useMediaAssignments();
-  const filteredEvents = events
+
+  const filteredEvents = allEvents
     .filter((event) => {
       const typeMatch = selectedType === "All" || event.type === selectedType;
       const pastMatch = showPast ? event.isPast : !event.isPast;

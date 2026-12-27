@@ -4,12 +4,13 @@ import { motion } from "framer-motion";
 import Link from "next/link";
 import { FaArrowRight } from "react-icons/fa";
 import EventCard from "@/components/cards/EventCard";
-import { events } from "@/lib/data";
+import { useLiveEvents } from "@/lib/useLiveEvents";
 import { useMediaAssignments } from "@/lib/useMediaAssignments";
 
 export default function Events() {
+  const allEvents = useLiveEvents();
   const assignments = useMediaAssignments();
-  const upcomingEvents = events
+  const upcomingEvents = allEvents
     .filter((e) => !e.isPast)
     .slice(0, 3)
     .map((e) => ({
