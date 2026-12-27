@@ -60,6 +60,7 @@ import {
   FaUserShield,
   FaGlobe,
   FaChalkboardTeacher,
+  FaIdBadge,
   FaPhotoVideo,
 } from "react-icons/fa";
 import type { Event, TeamMember, FAQ, Sponsor, FacultyMember, MediaPost } from "@/types";
@@ -80,6 +81,7 @@ import type {
 import RolesManager from "./RolesManager";
 import AttendancePanel from "./AttendancePanel";
 import FacultyManager from "./FacultyManager";
+import PassesManager from "./PassesManager";
 import MediaShowcaseManager from "./MediaShowcaseManager";
 
 type SectionTab =
@@ -88,6 +90,7 @@ type SectionTab =
   | "events"
   | "team"
   | "faculty"
+  | "passes"
   | "media"
   | "showcase"
   | "banner"
@@ -1694,6 +1697,7 @@ function moveInVisibleList<T extends { id: number }>(
     { id: "events", label: "Events", count: eventsDraft.length, icon: FaCalendarAlt },
     { id: "team", label: "Team", count: teamDraft.length, icon: FaUsers },
     { id: "faculty", label: "Faculty", count: facultyDraft.length, icon: FaChalkboardTeacher },
+    { id: "passes", label: "Passes", count: undefined, icon: FaIdBadge },
     { id: "media", label: "Media Uploads", count: totalMediaCount, icon: FaImage },
     { id: "showcase", label: "Media Tab", count: mediaGalleryDraft.length, icon: FaPhotoVideo },
     { id: "banner", label: "Banner", icon: FaBullhorn, dirty: dirtyTabs.banner },
@@ -5647,6 +5651,16 @@ function moveInVisibleList<T extends { id: number }>(
                 });
               }}
               onToast={(type, text) => pushToast(type, text)}
+            />
+          )}
+
+          {/* ISSUED CLUB PASSES */}
+          {tab === "passes" && (
+            <PassesManager
+              adminKey={adminKey}
+              authUser={authUser}
+              isOwner={Boolean(authSession?.isOwner && !previewAsUser)}
+              onToast={(type, msg) => pushToast(type, msg)}
             />
           )}
 
