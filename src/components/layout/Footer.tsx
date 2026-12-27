@@ -153,7 +153,8 @@ export default function Footer() {
           </span>
           <Link
             href="/admin"
-            className="inline-flex items-center gap-1.5 text-[#F4F7FC]/60 hover:text-[#F2A900] transition-colors font-semibold"
+            prefetch={false}
+            className="inline-flex items-center gap-1.5 text-[#F4F7FC]/70 hover:text-[#F2A900] transition-colors font-semibold cursor-pointer relative z-10"
           >
             <FaLock className="w-3 h-3" />
             Admin

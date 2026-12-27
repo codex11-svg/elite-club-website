@@ -73,7 +73,7 @@ import type {
   AuthSessionInfo,
   PublicAdminUser,
   RolePermissionKey,
-} from "@/app/api/content/route";
+} from "@/lib/adminTypes";
 import RolesManager from "./RolesManager";
 
 type SectionTab =
@@ -1144,7 +1144,11 @@ export default function AdminCMSPage() {
     e.preventDefault();
     const trimmed = keyInput.trim();
     if (!trimmed) return;
-    sessionStorage.setItem("elite_admin_key", trimmed);
+    try {
+      sessionStorage.setItem("elite_admin_key", trimmed);
+    } catch {
+      // ignore storage errors in private mode
+    }
     setAdminKey(trimmed);
     setKeyInput("");
     setAuthError(null);

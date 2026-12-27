@@ -16,7 +16,7 @@ import {
   FaTimes,
 } from "react-icons/fa";
 import type { ActivityEntry } from "@/lib/SiteContentContext";
-import type { PublicAdminUser, RolePermissionKey } from "@/app/api/content/route";
+import type { PublicAdminUser, RolePermissionKey } from "@/lib/adminTypes";
 
 export const ROLE_PERMISSION_LABELS: Array<{ key: RolePermissionKey; label: string }> = [
   { key: "events", label: "Events" },

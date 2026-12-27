@@ -5,121 +5,14 @@ import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
 
 const CONTENT_PATH = "meta/site-content.json";
 
-export interface FeatureItem {
-  title: string;
-  description: string;
-  icon: string;
-}
-
-export interface SiteInfo {
-  instagramHandle: string;
-  instagramUrl: string;
-  address: string;
-  phone: string;
-  email: string;
-  tagline: string;
-}
-
-export interface SitePagesConfig {
-  heroTitle: string;
-  heroSubtitle: string;
-  heroPrimaryCta: string;
-  heroPrimaryLink: string;
-  footerCopyright: string;
-  showEvents: boolean;
-  showTracks: boolean;
-  showTeam: boolean;
-  showPartners: boolean;
-  showFaqs: boolean;
-  showTechStack: boolean;
-}
-
-export interface AnnouncementBanner {
-  enabled: boolean;
-  text: string;
-  link: string;
-  linkLabel: string;
-  theme: "blue" | "amber" | "teal" | "dark";
-  icon?: "bullhorn" | "bolt" | "calendar" | "star" | "rocket";
-  dismissible?: boolean;
-  expiresAt?: string;
-  updatedAt?: string;
-}
-
-export interface MaintenanceConfig {
-  enabled: boolean;
-  message: string;
-}
-
-export interface ActivityEntry {
-  id: string;
-  action: string;
-  section: string;
-  at: string;
-  actorName?: string;
-  actorRole?: string;
-}
-
-export type RolePermissionKey =
-  | "events"
-  | "teamMembers"
-  | "media"
-  | "announcement"
-  | "faqs"
-  | "sponsors"
-  | "features"
-  | "techStack"
-  | "siteInfo"
-  | "sitePages"
-  | "maintenance";
-
-export interface AdminUserRecord {
-  id: string;
-  name: string;
-  email?: string;
-  roleLabel: string;
-  salt: string;
-  passwordHash: string;
-  allowedSections: RolePermissionKey[];
-  canDelete: boolean;
-  draftOnly: boolean;
-  canExport: boolean;
-  readOnly: boolean;
-  active: boolean;
-  expiresAt?: string;
-  createdAt: string;
-  lastActiveAt?: string;
-}
-
-export type PublicAdminUser = Omit<AdminUserRecord, "salt" | "passwordHash">;
-
-export interface AuthSessionInfo {
-  isOwner: boolean;
-  id: string;
-  name: string;
-  roleLabel: string;
-  allowedSections: RolePermissionKey[];
-  canDelete: boolean;
-  draftOnly: boolean;
-  canExport: boolean;
-  readOnly: boolean;
-  expiresAt?: string;
-}
-
-export interface SiteContentData {
-  events?: Event[];
-  teamMembers?: TeamMember[];
-  faqs?: FAQ[];
-  sponsors?: Sponsor[];
-  features?: FeatureItem[];
-  techStack?: string[];
-  siteInfo?: SiteInfo;
-  sitePages?: SitePagesConfig;
-  announcement?: AnnouncementBanner;
-  maintenance?: MaintenanceConfig;
-  activityLog?: ActivityEntry[];
-  adminUsers?: AdminUserRecord[];
-}
+import type {
+  ActivityEntry,
+  AdminUserRecord,
+  AuthSessionInfo,
+  PublicAdminUser,
+  RolePermissionKey,
+  SiteContentData,
+} from "@/lib/adminTypes";
 
 const ALL_PERMISSION_KEYS: RolePermissionKey[] = [
   "events",
