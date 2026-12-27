@@ -26,6 +26,21 @@ export interface SiteInfo {
   tagline: string;
 }
 
+export interface AnnouncementBanner {
+  enabled: boolean;
+  text: string;
+  link: string;
+  linkLabel: string;
+  theme: "blue" | "amber" | "teal" | "dark";
+}
+
+export interface ActivityEntry {
+  id: string;
+  action: string;
+  section: string;
+  at: string;
+}
+
 export const defaultSiteInfo: SiteInfo = {
   instagramHandle: "@eliteclub_aiktc",
   instagramUrl: "https://www.instagram.com/eliteclub_aiktc/",
@@ -33,6 +48,14 @@ export const defaultSiteInfo: SiteInfo = {
   phone: "+91 91371 23439",
   email: "aiktc.newpanvel@aiktc.ac.in",
   tagline: "Department of Electronics & Computer Science Engineering at Anjuman-I-Islam Kalsekar Technical Campus (AIKTC), New Panvel. Building bold hardware & software since 2024.",
+};
+
+export const defaultAnnouncement: AnnouncementBanner = {
+  enabled: false,
+  text: "Registrations are open for our next hands-on workshop!",
+  link: "/events",
+  linkLabel: "View Events",
+  theme: "amber",
 };
 
 export interface SiteContentState {
@@ -43,6 +66,8 @@ export interface SiteContentState {
   features: FeatureItem[];
   techStack: string[];
   siteInfo: SiteInfo;
+  announcement: AnnouncementBanner;
+  activityLog: ActivityEntry[];
   refreshContent: () => Promise<void>;
 }
 
@@ -54,6 +79,8 @@ const DEFAULT_STATE: Omit<SiteContentState, "refreshContent"> = {
   features: defaultFeatures,
   techStack: defaultTechStack,
   siteInfo: defaultSiteInfo,
+  announcement: defaultAnnouncement,
+  activityLog: [],
 };
 
 const SiteContentContext = createContext<SiteContentState>({
@@ -84,23 +111,30 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       const teamMap: Record<string, string> = assignments?.team || {};
       const eventMap: Record<string, string> = assignments?.events || {};
 
-      // Merge events: saved CMS events > legacy posted events + static defaults
-      const baseEvents: Event[] = Array.isArray(content?.events)
+      // When CMS content exists, it is the single source of truth so clearing a photo stays cleared.
+      // Only fall back to legacy assignments.json when CMS has no saved array or item image is unset.
+      const hasCmsEvents = Array.isArray(content?.events);
+      const baseEvents: Event[] = hasCmsEvents
         ? content.events
         : [...legacyEvents, ...defaultEvents];
 
       const mergedEvents = baseEvents.map((ev) => ({
         ...ev,
-        image: eventMap[String(ev.id)] || ev.image,
+        image: hasCmsEvents
+          ? (ev.image ?? "")
+          : (eventMap[String(ev.id)] || ev.image || ""),
       }));
 
-      const baseTeam: TeamMember[] = Array.isArray(content?.teamMembers)
+      const hasCmsTeam = Array.isArray(content?.teamMembers);
+      const baseTeam: TeamMember[] = hasCmsTeam
         ? content.teamMembers
         : defaultTeamMembers;
 
       const mergedTeam = baseTeam.map((m) => ({
         ...m,
-        image: teamMap[String(m.id)] || m.image,
+        image: hasCmsTeam
+          ? (m.image ?? "")
+          : (teamMap[String(m.id)] || m.image || ""),
       }));
 
       setState({
@@ -114,6 +148,11 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
           content?.siteInfo && typeof content.siteInfo === "object"
             ? { ...defaultSiteInfo, ...content.siteInfo }
             : defaultSiteInfo,
+        announcement:
+          content?.announcement && typeof content.announcement === "object"
+            ? { ...defaultAnnouncement, ...content.announcement }
+            : defaultAnnouncement,
+        activityLog: Array.isArray(content?.activityLog) ? content.activityLog : [],
       });
     } catch {
       // Keep static defaults silently

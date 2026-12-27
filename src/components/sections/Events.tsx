@@ -8,7 +8,7 @@ import { useSiteContent } from "@/lib/SiteContentContext";
 
 export default function Events() {
   const { events } = useSiteContent();
-  const upcomingEvents = events.filter((e) => !e.isPast).slice(0, 3);
+  const upcomingEvents = events.filter((e) => !e.isPast && !e.isDraft).slice(0, 3);
 
   return (
     <section className="py-20 sm:py-24 bg-[#E4ECFA] border-b-2 border-[#091529]">

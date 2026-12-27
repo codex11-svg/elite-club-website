@@ -4,8 +4,9 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { FaBars, FaTimes, FaArrowRight } from "react-icons/fa";
+import { FaBars, FaTimes, FaArrowRight, FaBullhorn } from "react-icons/fa";
 import Image from "next/image";
+import { useSiteContent } from "@/lib/SiteContentContext";
 
 const navLinks = [
   { href: "/", label: "Home" },
@@ -15,10 +16,19 @@ const navLinks = [
   { href: "/contact", label: "Contact" },
 ];
 
+const BANNER_STYLES = {
+  blue: "bg-[#1246B5] text-[#F4F7FC] border-[#091529]",
+  amber: "bg-[#F2A900] text-[#091529] border-[#091529]",
+  teal: "bg-[#0E7C94] text-[#F4F7FC] border-[#091529]",
+  dark: "bg-[#091529] text-[#F2A900] border-[#091529]",
+};
+
 export default function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
   const pathname = usePathname();
+  const { announcement } = useSiteContent();
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 24);
@@ -29,6 +39,14 @@ export default function Navbar() {
   useEffect(() => {
     setIsMobileMenuOpen(false);
   }, [pathname]);
+
+  const showBanner =
+    announcement?.enabled &&
+    Boolean(announcement?.text?.trim()) &&
+    !bannerDismissed &&
+    pathname !== "/admin";
+
+  const bannerThemeClass = BANNER_STYLES[announcement?.theme || "amber"];
 
   return (
     <>
@@ -42,6 +60,32 @@ export default function Navbar() {
             : "bg-[#F4F7FC]/90 backdrop-blur-sm border-b border-[#091529]/10"
         }`}
       >
+        {showBanner && (
+          <div className={`border-b-2 px-4 py-1.5 text-xs font-bold ${bannerThemeClass}`}>
+            <div className="max-w-7xl mx-auto flex items-center justify-center gap-3 relative pr-7">
+              <FaBullhorn className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{announcement.text}</span>
+              {announcement.link?.trim() && (
+                <a
+                  href={announcement.link}
+                  target={/^https?:\/\//i.test(announcement.link) ? "_blank" : undefined}
+                  rel={/^https?:\/\//i.test(announcement.link) ? "noopener noreferrer" : undefined}
+                  className="underline underline-offset-2 whitespace-nowrap font-extrabold hover:opacity-80"
+                >
+                  {announcement.linkLabel || "Learn more"} →
+                </a>
+              )}
+              <button
+                onClick={() => setBannerDismissed(true)}
+                aria-label="Dismiss announcement"
+                className="absolute right-0 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-black/10 cursor-pointer"
+              >
+                <FaTimes className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-18 lg:h-20">
             <Link href="/" className="flex items-center gap-2.5 group">

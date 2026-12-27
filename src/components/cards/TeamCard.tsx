@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import Image from "next/image";
 import { TeamMember } from "@/types";
@@ -35,7 +35,12 @@ const avatarColors = [
 
 export default function TeamCard({ member, index = 0, onImageClick }: TeamCardProps) {
   const [imgError, setImgError] = useState(false);
-  const hasValidImage = Boolean(member.image) && !imgError;
+
+  useEffect(() => {
+    setImgError(false);
+  }, [member.image]);
+
+  const hasValidImage = Boolean(member.image?.trim()) && !imgError;
 
   const initials = member.name
     .trim()

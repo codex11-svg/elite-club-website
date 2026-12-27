@@ -13,6 +13,7 @@ export interface Event {
   capacity?: number;
   registered: number;
   isPast: boolean;
+  isDraft?: boolean;
 }
 
 export interface TeamMember {

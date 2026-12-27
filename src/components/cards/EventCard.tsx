@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import Image from "next/image";
 import Link from "next/link";
@@ -14,7 +14,12 @@ interface EventCardProps {
 
 export default function EventCard({ event, index = 0 }: EventCardProps) {
   const [imgError, setImgError] = useState(false);
-  const hasValidImage = Boolean(event.image) && !imgError;
+
+  useEffect(() => {
+    setImgError(false);
+  }, [event.image]);
+
+  const hasValidImage = Boolean(event.image?.trim()) && !imgError;
 
   const capacity = event.spots ?? event.capacity ?? 100;
   const pct = Math.min(100, Math.round((event.registered / capacity) * 100));

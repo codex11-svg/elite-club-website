@@ -20,6 +20,21 @@ export interface SiteInfo {
   tagline: string;
 }
 
+export interface AnnouncementBanner {
+  enabled: boolean;
+  text: string;
+  link: string;
+  linkLabel: string;
+  theme: "blue" | "amber" | "teal" | "dark";
+}
+
+export interface ActivityEntry {
+  id: string;
+  action: string;
+  section: string;
+  at: string;
+}
+
 export interface SiteContentData {
   events?: Event[];
   teamMembers?: TeamMember[];
@@ -28,6 +43,8 @@ export interface SiteContentData {
   features?: FeatureItem[];
   techStack?: string[];
   siteInfo?: SiteInfo;
+  announcement?: AnnouncementBanner;
+  activityLog?: ActivityEntry[];
 }
 
 const ALLOWED_SECTIONS = new Set([
@@ -38,6 +55,7 @@ const ALLOWED_SECTIONS = new Set([
   "features",
   "techStack",
   "siteInfo",
+  "announcement",
 ]);
 
 function hasBlobConfig(): boolean {
@@ -92,6 +110,21 @@ async function writeContent(content: SiteContentData): Promise<void> {
   });
 }
 
+function appendLog(
+  current: SiteContentData,
+  action: string,
+  section: string
+): ActivityEntry[] {
+  const prev = Array.isArray(current.activityLog) ? current.activityLog : [];
+  const entry: ActivityEntry = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    action,
+    section,
+    at: new Date().toISOString(),
+  };
+  return [entry, ...prev].slice(0, 40);
+}
+
 export async function GET() {
   try {
     const content = await readContent();
@@ -120,17 +153,54 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = (await req.json()) as {
+      action?: string;
       section?: string;
       data?: unknown;
+      logNote?: string;
     };
+
+    const current = await readContent();
+
+    // Full backup restore
+    if (body?.action === "import" && body?.data && typeof body.data === "object") {
+      const incoming = body.data as Record<string, unknown>;
+      const next: SiteContentData = { ...current };
+      let importedCount = 0;
+
+      for (const key of ALLOWED_SECTIONS) {
+        if (key in incoming && incoming[key] !== undefined) {
+          (next as Record<string, unknown>)[key] = incoming[key];
+          importedCount++;
+        }
+      }
+
+      if (importedCount === 0) {
+        return NextResponse.json(
+          { error: "No valid CMS sections found in backup file." },
+          { status: 400 }
+        );
+      }
+
+      next.activityLog = appendLog(
+        current,
+        body.logNote || `Restored ${importedCount} sections from JSON backup`,
+        "backup"
+      );
+
+      await writeContent(next);
+      return NextResponse.json({ saved: true, importedCount, content: next });
+    }
 
     const section = String(body?.section ?? "");
     if (!ALLOWED_SECTIONS.has(section)) {
       return NextResponse.json({ error: "Invalid content section." }, { status: 400 });
     }
 
-    const current = await readContent();
-    const next: SiteContentData = { ...current, [section]: body.data };
+    const next: SiteContentData = {
+      ...current,
+      [section]: body.data,
+      activityLog: appendLog(current, body.logNote || `Updated ${section}`, section),
+    };
     await writeContent(next);
 
     return NextResponse.json({ saved: true, section, content: next });
@@ -163,6 +233,7 @@ export async function DELETE(req: NextRequest) {
     const current = await readContent();
     const next: SiteContentData = { ...current };
     delete next[section as keyof SiteContentData];
+    next.activityLog = appendLog(current, `Reset ${section} to defaults`, section);
     await writeContent(next);
 
     return NextResponse.json({ reset: true, section, content: next });

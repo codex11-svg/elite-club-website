@@ -11,51 +11,46 @@ import {
   FaCheck,
   FaExternalLinkAlt,
 } from "react-icons/fa";
-
-const contactInfo = [
-  {
-    id: "email",
-    icon: FaEnvelope,
-    label: "Official Campus Email",
-    value: "aiktc.newpanvel@aiktc.ac.in",
-    href: "mailto:aiktc.newpanvel@aiktc.ac.in",
-    cardBg: "bg-[#1246B5] text-[#F4F7FC]",
-    iconBg: "bg-[#F2A900] text-[#091529]",
-    copyable: true,
-  },
-  {
-    id: "phone",
-    icon: FaPhoneAlt,
-    label: "Campus Phone",
-    value: "+91 91371 23439",
-    href: "tel:+919137123439",
-    cardBg: "bg-[#0E7C94] text-[#F4F7FC]",
-    iconBg: "bg-[#FFFFFF] text-[#091529]",
-    copyable: true,
-  },
-  {
-    id: "location",
-    icon: FaMapMarkerAlt,
-    label: "AIKTC SOET Campus",
-    value: "Plot No. 2 & 3, Sector - 16, Near Thana Naka, Khandagao, New Panvel, Navi Mumbai",
-    href: "https://soet.aiktc.ac.in",
-    cardBg: "bg-[#FFFFFF] text-[#091529]",
-    iconBg: "bg-[#1246B5] text-[#F4F7FC]",
-    copyable: false,
-  },
-];
-
-const socialLinks = [
-  {
-    icon: FaInstagram,
-    href: "https://www.instagram.com/eliteclub_aiktc/",
-    label: "Instagram",
-    handle: "@eliteclub_aiktc",
-  },
-];
+import { useSiteContent } from "@/lib/SiteContentContext";
 
 export default function ContactPage() {
+  const { siteInfo } = useSiteContent();
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const cleanPhoneHref = `tel:${siteInfo.phone.replace(/[^\d+]/g, "")}`;
+
+  const contactInfo = [
+    {
+      id: "email",
+      icon: FaEnvelope,
+      label: "Official Campus Email",
+      value: siteInfo.email,
+      href: `mailto:${siteInfo.email}`,
+      cardBg: "bg-[#1246B5] text-[#F4F7FC]",
+      iconBg: "bg-[#F2A900] text-[#091529]",
+      copyable: true,
+    },
+    {
+      id: "phone",
+      icon: FaPhoneAlt,
+      label: "Campus Phone",
+      value: siteInfo.phone,
+      href: cleanPhoneHref,
+      cardBg: "bg-[#0E7C94] text-[#F4F7FC]",
+      iconBg: "bg-[#FFFFFF] text-[#091529]",
+      copyable: true,
+    },
+    {
+      id: "location",
+      icon: FaMapMarkerAlt,
+      label: "AIKTC SOET Campus",
+      value: siteInfo.address,
+      href: "https://soet.aiktc.ac.in",
+      cardBg: "bg-[#FFFFFF] text-[#091529]",
+      iconBg: "bg-[#1246B5] text-[#F4F7FC]",
+      copyable: false,
+    },
+  ];
 
   const handleCopy = (id: string, value: string) => {
     navigator.clipboard.writeText(value);
@@ -148,18 +143,15 @@ export default function ContactPage() {
             Stay updated on upcoming sessions, reels, and campus announcements.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-4">
-            {socialLinks.map((social) => (
-              <a
-                key={social.label}
-                href={social.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="crav-sticker-sm inline-flex items-center gap-3 px-6 py-3 rounded-full bg-[#FFFFFF] text-[#091529] font-extrabold text-sm hover:bg-[#1246B5] hover:text-[#F4F7FC] transition-colors"
-              >
-                <social.icon className="w-4 h-4" />
-                <span>{social.label}</span>
-              </a>
-            ))}
+            <a
+              href={siteInfo.instagramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="crav-sticker-sm inline-flex items-center gap-3 px-6 py-3 rounded-full bg-[#FFFFFF] text-[#091529] font-extrabold text-sm hover:bg-[#1246B5] hover:text-[#F4F7FC] transition-colors"
+            >
+              <FaInstagram className="w-4 h-4" />
+              <span>{siteInfo.instagramHandle || "Instagram"}</span>
+            </a>
           </div>
         </div>
       </div>

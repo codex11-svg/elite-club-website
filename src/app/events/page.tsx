@@ -15,6 +15,7 @@ export default function EventsPage() {
   const { events } = useSiteContent();
 
   const filteredEvents = events.filter((event) => {
+    if (event.isDraft) return false;
     const typeMatch = selectedType === "All" || event.type === selectedType;
     const pastMatch = showPast ? event.isPast : !event.isPast;
     const searchMatch =
