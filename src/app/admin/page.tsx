@@ -60,20 +60,9 @@ import {
   FaBroom,
   FaUserShield,
   FaGlobe,
-  FaEye,
-  FaEyeSlash,
-  FaBolt,
 } from "react-icons/fa";
 import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
 import WorkspaceHub, { computeReadinessScore } from "./WorkspaceHub";
-const PowerSuite100 = dynamic(() => import("./PowerSuite100"), {
-  ssr: false,
-  loading: () => (
-    <div className="bg-white border-2 border-[#091529] rounded-3xl p-8 text-center text-sm font-bold text-[#43526B]">
-      Loading 100 Power Tools...
-    </div>
-  ),
-});
 import {
   useSiteContent,
   type FeatureItem,
@@ -88,6 +77,15 @@ import type {
   RolePermissionKey,
 } from "@/lib/adminTypes";
 import RolesManager from "./RolesManager";
+
+const PowerSuite100 = dynamic(() => import("./PowerSuite100"), {
+  ssr: false,
+  loading: () => (
+    <div className="bg-white border-2 border-[#091529] rounded-3xl p-8 text-center text-sm font-bold text-[#43526B]">
+      Loading 100 Power Tools...
+    </div>
+  ),
+});
 
 type SectionTab =
   | "overview"
@@ -641,6 +639,7 @@ export default function AdminCMSPage() {
           headers: {
             "Content-Type": "application/json",
             "x-admin-key": adminKey,
+            ...(authUser ? { "x-admin-user": authUser } : {}),
           },
           body: JSON.stringify({
             section,
@@ -674,7 +673,7 @@ export default function AdminCMSPage() {
         return false;
       }
     },
-    [adminKey, pushToast, site]
+    [authUser, adminKey, pushToast, site]
   );
 
   useEffect(() => {
@@ -692,6 +691,7 @@ export default function AdminCMSPage() {
       headers: {
         "Content-Type": "application/json",
         "x-admin-key": adminKey,
+            ...(authUser ? { "x-admin-user": authUser } : {}),
       },
       body: JSON.stringify(url ? { category, targetId, url } : { category, targetId }),
     }).catch(() => {});
@@ -707,6 +707,7 @@ export default function AdminCMSPage() {
         headers: {
           "Content-Type": "application/json",
           "x-admin-key": adminKey,
+            ...(authUser ? { "x-admin-user": authUser } : {}),
         },
         body: JSON.stringify({ section }),
       });
@@ -730,8 +731,8 @@ export default function AdminCMSPage() {
       setMediaLoading(true);
       try {
         const [evRes, tmRes] = await Promise.all([
-          fetch("/api/media?category=events", { headers: { "x-admin-key": key } }),
-          fetch("/api/media?category=team", { headers: { "x-admin-key": key } }),
+          fetch("/api/media?category=events", { headers: { "x-admin-key": key, ...(authUser ? { "x-admin-user": authUser } : {}) } }),
+          fetch("/api/media?category=team", { headers: { "x-admin-key": key, ...(authUser ? { "x-admin-user": authUser } : {}) } }),
         ]);
         const evJson = evRes.ok ? await evRes.json() : { blobs: [] };
         const tmJson = tmRes.ok ? await tmRes.json() : { blobs: [] };
@@ -749,7 +750,7 @@ export default function AdminCMSPage() {
         setMediaLoading(false);
       }
     },
-    [pushToast]
+    [authUser, pushToast]
   );
 
   useEffect(() => {
@@ -774,8 +775,8 @@ export default function AdminCMSPage() {
       })
       .catch(() => {});
     Promise.all([
-      fetch("/api/media?category=events", { headers: { "x-admin-key": adminKey } }),
-      fetch("/api/media?category=team", { headers: { "x-admin-key": adminKey } }),
+      fetch("/api/media?category=events", { headers: { "x-admin-key": adminKey, ...(authUser ? { "x-admin-user": authUser } : {}) } }),
+      fetch("/api/media?category=team", { headers: { "x-admin-key": adminKey, ...(authUser ? { "x-admin-user": authUser } : {}) } }),
     ])
       .then(async ([evRes, tmRes]) => {
         if (cancelled) return;
@@ -1111,6 +1112,7 @@ export default function AdminCMSPage() {
             headers: {
               "Content-Type": "application/json",
               "x-admin-key": adminKey,
+            ...(authUser ? { "x-admin-user": authUser } : {}),
             },
             body: JSON.stringify({ url: item.url }),
           })
@@ -1377,6 +1379,7 @@ export default function AdminCMSPage() {
         headers: {
           "Content-Type": "application/json",
           "x-admin-key": adminKey,
+            ...(authUser ? { "x-admin-user": authUser } : {}),
         },
         body: JSON.stringify({
           action: "import",
@@ -1471,6 +1474,7 @@ export default function AdminCMSPage() {
         headers: {
           "Content-Type": "application/json",
           "x-admin-key": adminKey,
+            ...(authUser ? { "x-admin-user": authUser } : {}),
         },
         body: JSON.stringify({ action: "clearLog" }),
       });

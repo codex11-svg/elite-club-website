@@ -173,6 +173,8 @@ async function fetchMergedContent(): Promise<ContentShape | null> {
   try {
     const contentRes = await fetch("/api/content", { cache: "no-store" });
     const content = contentRes.ok ? await contentRes.json() : {};
+    const hasCmsEvents = Array.isArray(content?.events);
+    const hasCmsTeam = Array.isArray(content?.teamMembers);
 
     let assignments = { team: {} as Record<string, string>, events: {} as Record<string, string> };
     let legacyEvents: Event[] = [];
@@ -194,7 +196,6 @@ async function fetchMergedContent(): Promise<ContentShape | null> {
     const teamMap: Record<string, string> = assignments?.team || {};
     const eventMap: Record<string, string> = assignments?.events || {};
 
-    const hasCmsEvents = Array.isArray(content?.events);
     const baseEvents: Event[] = hasCmsEvents
       ? content.events
       : [...legacyEvents, ...defaultEvents];
@@ -204,7 +205,6 @@ async function fetchMergedContent(): Promise<ContentShape | null> {
       image: hasCmsEvents ? (ev.image ?? "") : eventMap[String(ev.id)] || ev.image || "",
     }));
 
-    const hasCmsTeam = Array.isArray(content?.teamMembers);
     const baseTeam: TeamMember[] = hasCmsTeam ? content.teamMembers : defaultTeamMembers;
 
     const mergedTeam = baseTeam.map((m) => ({
