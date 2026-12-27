@@ -78,6 +78,7 @@ import type {
   RolePermissionKey,
 } from "@/lib/adminTypes";
 import RolesManager from "./RolesManager";
+import AttendancePanel from "./AttendancePanel";
 import FacultyManager from "./FacultyManager";
 import MediaShowcaseManager from "./MediaShowcaseManager";
 
@@ -2252,6 +2253,8 @@ function moveInVisibleList<T extends { id: number }>(
           {/* ADMIN & TEAM WORKSPACE */}
           {tab === "workspace" && (
             <WorkspaceHub
+              adminKey={adminKey}
+              authUser={authUser}
               events={eventsDraft}
               teamMembers={teamDraft}
               faqs={faqsDraft}
@@ -5649,9 +5652,10 @@ function moveInVisibleList<T extends { id: number }>(
 
           {/* ROLES & ACCESS CONTROL (OWNER ONLY) */}
           {tab === "roles" && authSession?.isOwner && !previewAsUser && (
-            <RolesManager
-              adminKey={adminKey}
-              users={roleUsers}
+            <>
+              <RolesManager
+                adminKey={adminKey}
+                users={roleUsers}
               activityLog={site.activityLog}
               onUsersChange={setRoleUsers}
               onPreviewRole={(user) => {
@@ -5660,7 +5664,12 @@ function moveInVisibleList<T extends { id: number }>(
               }}
               onCopyText={(text, label) => void copyText(text, label)}
               onToast={(type, text) => pushToast(type, text)}
-            />
+              />
+              <AttendancePanel
+                adminKey={adminKey}
+                onToast={(type, msg) => pushToast(type, msg)}
+              />
+            </>
           )}
 
           {/* BACKUP */}

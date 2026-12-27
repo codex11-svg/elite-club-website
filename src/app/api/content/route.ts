@@ -6,6 +6,7 @@ import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
 const CONTENT_PATH = "meta/site-content.json";
 
 import { authorizeAdminRequest, hasBlobConfig as serverHasBlobConfig, hashSecret } from "@/lib/serverAuth";
+import { recordAttendanceCheckIn } from "@/lib/attendance";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { logJson, makeRequestId } from "@/lib/logger";
 import type {
@@ -164,6 +165,10 @@ export async function POST(req: NextRequest) {
           logJson("error", "password_rehash_failed", { message: err instanceof Error ? err.message : "unknown" }, requestId);
         }
       }
+      await recordAttendanceCheckIn(
+        session,
+        session.isOwner ? "admin-login" : "member-login"
+      );
       return NextResponse.json({
         ok: true,
         session,

@@ -86,6 +86,8 @@ interface QuickBookmark {
 }
 
 export interface WorkspaceHubProps {
+  adminKey?: string;
+  authUser?: string;
   events: Event[];
   teamMembers: TeamMember[];
   faqs: FAQ[];
@@ -178,6 +180,8 @@ export function computeReadinessScore(props: {
 }
 
 export default function WorkspaceHub({
+  adminKey = "",
+  authUser = "",
   events,
   teamMembers,
   faqs,
@@ -245,33 +249,131 @@ export default function WorkspaceHub({
     "#ECS",
   ]);
   const [certNames, setCertNames] = useState("");
+  const [wsSync, setWsSync] = useState<"idle" | "syncing" | "synced" | "local">("idle");
+
+  // Keep selectedEventId valid once events load asynchronously
+  useEffect(() => {
+    if (events.length > 0 && !events.some((e) => e.id === selectedEventId)) {
+      setSelectedEventId(events[0].id);
+    }
+  }, [events, selectedEventId]);
+
+  const buildAuthHeaders = (): Record<string, string> => {
+    const h: Record<string, string> = { "Content-Type": "application/json" };
+    if (adminKey) h["x-admin-key"] = adminKey;
+    if (authUser) h["x-admin-user"] = authUser;
+    return h;
+  };
+
+  const fetchCloudWorkspace = async () => {
+    setWsSync("syncing");
+    try {
+      const res = await fetch("/api/workspace", {
+        headers: buildAuthHeaders(),
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        setWsSync("local");
+        return;
+      }
+      const json = (await res.json()) as {
+        blobConfigured?: boolean;
+        workspace?: {
+          tasks?: WorkspaceTask[];
+          notes?: ShiftNote[];
+          budget?: BudgetItem[];
+          checkIns?: CheckInRecord[];
+          agenda?: AgendaItem[];
+          bookmarks?: QuickBookmark[];
+        };
+      };
+      if (!json.blobConfigured || !json.workspace) {
+        setWsSync("local");
+        return;
+      }
+      const ws = json.workspace;
+      if (Array.isArray(ws.tasks)) {
+        setTasks(ws.tasks);
+        try { localStorage.setItem("elite_ws_tasks", JSON.stringify(ws.tasks)); } catch {}
+      }
+      if (Array.isArray(ws.notes)) {
+        setNotes(ws.notes);
+        try { localStorage.setItem("elite_ws_notes", JSON.stringify(ws.notes)); } catch {}
+      }
+      if (Array.isArray(ws.budget)) {
+        setBudget(ws.budget);
+        try { localStorage.setItem("elite_2027_budget", JSON.stringify(ws.budget)); } catch {}
+      }
+      if (Array.isArray(ws.checkIns)) {
+        setCheckIns(ws.checkIns);
+        try { localStorage.setItem("elite_2027_checkins", JSON.stringify(ws.checkIns)); } catch {}
+      }
+      if (Array.isArray(ws.agenda)) {
+        setAgenda(ws.agenda);
+        try { localStorage.setItem("elite_2027_agenda", JSON.stringify(ws.agenda)); } catch {}
+      }
+      if (Array.isArray(ws.bookmarks) && ws.bookmarks.length > 0) {
+        setBookmarks(ws.bookmarks);
+        try { localStorage.setItem("elite_2027_bookmarks", JSON.stringify(ws.bookmarks)); } catch {}
+      }
+      setWsSync("synced");
+    } catch {
+      setWsSync("local");
+    }
+  };
 
   useEffect(() => {
+    const loadLocal = <T,>(key: string, setter: (v: T) => void) => {
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw) setter(JSON.parse(raw) as T);
+      } catch {
+        // ignore
+      }
+    };
     const id = window.setTimeout(() => {
-      const load = <T,>(key: string, setter: (v: T) => void) => {
-        try {
-          const raw = localStorage.getItem(key);
-          if (raw) setter(JSON.parse(raw) as T);
-        } catch {
-          // ignore
-        }
-      };
-      load("elite_ws_tasks", setTasks);
-      load("elite_ws_notes", setNotes);
-      load("elite_2027_budget", setBudget);
-      load("elite_2027_checkins", setCheckIns);
-      load("elite_2027_agenda", setAgenda);
-      load("elite_2027_bookmarks", setBookmarks);
+      loadLocal("elite_ws_tasks", setTasks);
+      loadLocal("elite_ws_notes", setNotes);
+      loadLocal("elite_2027_budget", setBudget);
+      loadLocal("elite_2027_checkins", setCheckIns);
+      loadLocal("elite_2027_agenda", setAgenda);
+      loadLocal("elite_2027_bookmarks", setBookmarks);
+      void fetchCloudWorkspace();
     }, 0);
     return () => window.clearTimeout(id);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminKey, authUser]);
+
+  const CLOUD_KEY_MAP: Record<string, string> = {
+    elite_ws_tasks: "tasks",
+    elite_ws_notes: "notes",
+    elite_2027_budget: "budget",
+    elite_2027_checkins: "checkIns",
+    elite_2027_agenda: "agenda",
+    elite_2027_bookmarks: "bookmarks",
+  };
 
   const persist = <T,>(key: string, value: T, setter: (v: T) => void) => {
+    if (readOnly && !isOwner) {
+      onCopyText("", "Read-only role cannot modify workspace.");
+      return;
+    }
     setter(value);
     try {
       localStorage.setItem(key, JSON.stringify(value));
     } catch {
       // ignore
+    }
+    const apiKey = CLOUD_KEY_MAP[key];
+    if (apiKey) {
+      setWsSync("syncing");
+      void fetch("/api/workspace", {
+        method: "PUT",
+        headers: buildAuthHeaders(),
+        body: JSON.stringify({ key: apiKey, value }),
+      })
+        .then((res) => setWsSync(res.ok ? "synced" : "local"))
+        .catch(() => setWsSync("local"));
     }
   };
 
@@ -570,12 +672,27 @@ export default function WorkspaceHub({
             Shared tasks, draft approvals, shift handover notes, live check-in desk, promo studio &amp; site audit.
           </p>
         </div>
-        <button
-          onClick={handleExportWorkspaceReport}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F2A900] text-[#091529] text-xs font-extrabold uppercase cursor-pointer"
-        >
-          <FaDownload className="w-3 h-3" /> Export Report
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void fetchCloudWorkspace()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/25 text-white text-[11px] font-bold cursor-pointer hover:bg-white/20"
+            title="Refresh shared workspace from cloud"
+          >
+            <FaSyncAlt className={`w-2.5 h-2.5 ${wsSync === "syncing" ? "animate-spin" : ""}`} />
+            {wsSync === "synced"
+              ? "Cloud Synced"
+              : wsSync === "syncing"
+                ? "Syncing..."
+                : "Local Cache"}
+          </button>
+          <button
+            onClick={handleExportWorkspaceReport}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F2A900] text-[#091529] text-xs font-extrabold uppercase cursor-pointer"
+          >
+            <FaDownload className="w-3 h-3" /> Export Report
+          </button>
+        </div>
       </div>
 
       {/* Role Permissions Summary + Role-Aware Quick Launcher */}
@@ -1233,6 +1350,36 @@ export default function WorkspaceHub({
                 CSV
               </button>
             </form>
+            <div className="max-h-44 overflow-y-auto divide-y divide-[#091529]/10 text-xs">
+              {selectedCheckIns.length === 0 ? (
+                <p className="text-[#43526B] py-3 text-center">
+                  No attendees checked in for this event yet.
+                </p>
+              ) : (
+                selectedCheckIns.map((c) => (
+                  <div key={c.id} className="py-1.5 flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#091529] truncate">{c.name}</span>
+                    <div className="flex items-center gap-2 shrink-0 text-[10px] text-[#43526B]">
+                      <span>{new Date(c.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          persist(
+                            "elite_2027_checkins",
+                            checkIns.filter((x) => x.id !== c.id),
+                            setCheckIns
+                          )
+                        }
+                        className="text-red-600 cursor-pointer"
+                        title="Remove check-in"
+                      >
+                        <FaTrash className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">

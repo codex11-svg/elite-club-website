@@ -11,6 +11,7 @@ import {
 } from "@/lib/serverAuth";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { logJson, makeRequestId } from "@/lib/logger";
+import { recordAttendanceCheckIn } from "@/lib/attendance";
 
 export async function POST(req: NextRequest) {
   const requestId = makeRequestId(req.headers.get("x-request-id"));
@@ -75,6 +76,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    await recordAttendanceCheckIn(
+      auth.session,
+      auth.session.isOwner ? "admin-login" : "member-login"
+    );
     logJson("info", "login_succeeded", { isOwner: auth.session.isOwner }, requestId);
     return res;
   } catch (err) {

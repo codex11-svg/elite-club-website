@@ -24,6 +24,14 @@ const dmSans = DM_Sans({
   display: "swap",
 });
 
+const rawSiteUrl =
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : process.env.VERCEL_URL
+      ? `https://${process.env.VERCEL_URL}`
+      : undefined);
+
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
@@ -33,7 +41,11 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "The Elite Club | AIKTC — Dept. of Electronics & Computer Science",
+  ...(rawSiteUrl ? { metadataBase: new URL(rawSiteUrl) } : {}),
+  title: {
+    default: "The Elite Club | AIKTC — Dept. of Electronics & Computer Science",
+    template: "%s | The Elite Club AIKTC",
+  },
   description:
     "The Elite Club under the Department of Electronics & Computer Science Engineering, Anjuman-I-Islam Kalsekar Technical Campus (AIKTC), New Panvel. Created by Nihal Mujawar, 3rd Year ECS Student.",
   authors: [{ name: "Nihal Mujawar (3rd Year ECS Student)" }],
@@ -52,8 +64,17 @@ export const metadata: Metadata = {
   openGraph: {
     title: "The Elite Club | AIKTC — Built Bold. Code Fresh.",
     description:
-      "Where embedded hardware meets modern software. Explore Gen-0, Gen-1, and Gen-2 of The Elite Club at AIKTC.",
+      "Where embedded hardware meets modern software. Explore events, faculty, media, and Gen-0, Gen-1 & Gen-2 of The Elite Club at AIKTC.",
+    url: "/",
+    siteName: "The Elite Club | AIKTC",
+    locale: "en_IN",
     type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "The Elite Club | AIKTC — Built Bold. Code Fresh.",
+    description:
+      "Where embedded hardware meets modern software. Workshops, hackathons, IoT & AI/ML at AIKTC, New Panvel.",
   },
 };
 
