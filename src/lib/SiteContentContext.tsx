@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from "react";
-import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
+import type { Event, TeamMember, FacultyMember, MediaPost, FAQ, Sponsor } from "@/types";
 import {
   events as defaultEvents,
   teamMembers as defaultTeamMembers,
@@ -35,6 +35,8 @@ export interface SitePagesConfig {
   showEvents: boolean;
   showTracks: boolean;
   showTeam: boolean;
+  showFaculty?: boolean;
+  showMedia?: boolean;
   showPartners: boolean;
   showFaqs: boolean;
   showTechStack: boolean;
@@ -84,6 +86,8 @@ export const defaultSitePages: SitePagesConfig = {
   showEvents: true,
   showTracks: true,
   showTeam: true,
+  showFaculty: true,
+  showMedia: true,
   showPartners: true,
   showFaqs: true,
   showTechStack: true,
@@ -106,9 +110,44 @@ export const defaultMaintenance: MaintenanceConfig = {
   message: "We are updating the Elite Club website with fresh events. Check back in a few minutes!",
 };
 
+export const defaultFaculty: FacultyMember[] = [
+  {
+    id: 1,
+    name: "Dr Geeta Tushar Desai",
+    designation: "Head of Department & Faculty Mentor",
+    department: "Electronics & Computer Science Engineering, AIKTC",
+    joiningDate: "July 18, 2016",
+    email: "hod.et@aiktc.ac.in",
+    specialization: "Image Processing, Machine learning and remote sensing",
+    image: "/faculty/dr-geeta-desai.jpg",
+    bio: "Guiding the Department of Electronics & Computer Science Engineering and mentoring The Elite Club at AIKTC, New Panvel.",
+    coursesTaught: "",
+    awards: "",
+    isVisible: true,
+  },
+  {
+    id: 2,
+    name: "Muhammed Ismaeel Ab Saeed Shaikh",
+    designation: "Faculty Coordinator",
+    department: "Electronics & Computer Science Engineering, AIKTC",
+    joiningDate: "January 7, 2025",
+    email: "ismaeel.shaikh123@gmail.com",
+    specialization: "Cyber security, Networking, Electronic Devices, Linux, Embedded System.",
+    image: "/faculty/prof-ismaeel-shaikh.jpg",
+    bio: "Supporting hands-on technical initiatives, embedded systems labs, networking workshops, and cybersecurity learning with The Elite Club.",
+    coursesTaught: "",
+    awards: "",
+    isVisible: true,
+  },
+];
+
+export const defaultMediaGallery: MediaPost[] = [];
+
 type ContentShape = {
   events: Event[];
   teamMembers: TeamMember[];
+  faculty: FacultyMember[];
+  mediaGallery: MediaPost[];
   faqs: FAQ[];
   sponsors: Sponsor[];
   features: FeatureItem[];
@@ -129,6 +168,8 @@ export interface SiteContentState extends ContentShape {
 const DEFAULT_STATE: ContentShape = {
   events: defaultEvents,
   teamMembers: defaultTeamMembers,
+  faculty: defaultFaculty,
+  mediaGallery: defaultMediaGallery,
   faqs: defaultFaqs,
   sponsors: defaultSponsors,
   features: defaultFeatures,
@@ -215,6 +256,8 @@ async function fetchMergedContent(): Promise<ContentShape | null> {
     return {
       events: mergedEvents,
       teamMembers: mergedTeam,
+      faculty: Array.isArray(content?.faculty) ? content.faculty : defaultFaculty,
+      mediaGallery: Array.isArray(content?.mediaGallery) ? content.mediaGallery : defaultMediaGallery,
       faqs: Array.isArray(content?.faqs) ? content.faqs : defaultFaqs,
       sponsors: Array.isArray(content?.sponsors) ? content.sponsors : defaultSponsors,
       features: Array.isArray(content?.features) ? content.features : defaultFeatures,
@@ -251,6 +294,12 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       teamMembers: Array.isArray(content?.teamMembers)
         ? (content.teamMembers as TeamMember[])
         : prev.teamMembers,
+      faculty: Array.isArray(content?.faculty)
+        ? (content.faculty as FacultyMember[])
+        : prev.faculty,
+      mediaGallery: Array.isArray(content?.mediaGallery)
+        ? (content.mediaGallery as MediaPost[])
+        : prev.mediaGallery,
       faqs: Array.isArray(content?.faqs) ? (content.faqs as FAQ[]) : prev.faqs,
       sponsors: Array.isArray(content?.sponsors) ? (content.sponsors as Sponsor[]) : prev.sponsors,
       features: Array.isArray(content?.features)

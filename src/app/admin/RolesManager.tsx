@@ -21,7 +21,9 @@ import type { PublicAdminUser, RolePermissionKey } from "@/lib/adminTypes";
 export const ROLE_PERMISSION_LABELS: Array<{ key: RolePermissionKey; label: string }> = [
   { key: "events", label: "Events" },
   { key: "teamMembers", label: "Team" },
-  { key: "media", label: "Media" },
+  { key: "faculty", label: "Faculty" },
+  { key: "mediaGallery", label: "Media Tab" },
+  { key: "media", label: "Media Uploads" },
   { key: "announcement", label: "Banner" },
   { key: "faqs", label: "FAQs" },
   { key: "sponsors", label: "Partners" },

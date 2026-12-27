@@ -32,6 +32,32 @@ export interface TeamMember {
   generation: number;
 }
 
+export interface FacultyMember {
+  id: number;
+  name: string;
+  designation: string;
+  department: string;
+  joiningDate: string;
+  email: string;
+  specialization: string;
+  image: string;
+  bio: string;
+  coursesTaught?: string;
+  awards?: string;
+  isVisible?: boolean;
+}
+
+export interface MediaPost {
+  id: number;
+  title: string;
+  category: "Events" | "Celebrations" | "Workshops" | "Campus";
+  date: string;
+  caption: string;
+  image: string;
+  featured?: boolean;
+  isHidden?: boolean;
+}
+
 export interface GalleryItem {
   id: number;
   src: string;

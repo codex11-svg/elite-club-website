@@ -23,6 +23,8 @@ const navLinks = [
   { href: "/about", label: "About" },
   { href: "/events", label: "Events" },
   { href: "/team", label: "Team" },
+  { href: "/faculty", label: "Faculty" },
+  { href: "/media", label: "Media" },
   { href: "/contact", label: "Contact" },
 ];
 
@@ -64,6 +66,8 @@ export default function Navbar() {
   const visibleNavLinks = navLinks.filter((l) => {
     if (l.href === "/events" && sitePages.showEvents === false) return false;
     if (l.href === "/team" && sitePages.showTeam === false) return false;
+    if (l.href === "/faculty" && sitePages.showFaculty === false) return false;
+    if (l.href === "/media" && sitePages.showMedia === false) return false;
     return true;
   });
 

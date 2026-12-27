@@ -13,6 +13,8 @@ export const CONTENT_PATH = "meta/site-content.json";
 export const ALL_PERMISSION_KEYS: RolePermissionKey[] = [
   "events",
   "teamMembers",
+  "faculty",
+  "mediaGallery",
   "media",
   "announcement",
   "faqs",

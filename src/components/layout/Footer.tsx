@@ -13,6 +13,8 @@ const footerLinks = {
     { label: "About", href: "/about" },
     { label: "Events", href: "/events" },
     { label: "Team", href: "/team" },
+    { label: "Faculty", href: "/faculty" },
+    { label: "Media", href: "/media" },
   ],
   Generations: [
     { label: "Gen-2 · Current", href: "/team" },
@@ -67,7 +69,7 @@ export default function Footer() {
             <div key={title} className="lg:col-span-2">
               <h3 className="font-display text-2xl tracking-wide text-[#F2A900] mb-4">{title}</h3>
               <ul className="space-y-2.5">
-                {links.filter((link) => (link.href !== "/events" || sitePages.showEvents !== false) && (link.href !== "/team" || sitePages.showTeam !== false)).map((link) => (
+                {links.filter((link) => (link.href !== "/events" || sitePages.showEvents !== false) && (link.href !== "/team" || sitePages.showTeam !== false) && (link.href !== "/faculty" || sitePages.showFaculty !== false) && (link.href !== "/media" || sitePages.showMedia !== false)).map((link) => (
                   <li key={link.label}>
                     <Link
                       href={link.href}

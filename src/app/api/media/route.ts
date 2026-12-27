@@ -6,7 +6,7 @@ import {
   readContentForAuth,
 } from "@/lib/serverAuth";
 
-const ALLOWED_CATEGORIES = new Set(["events", "team"]);
+const ALLOWED_CATEGORIES = new Set(["events", "team", "faculty", "showcase"]);
 const ALLOWED_MIME_TYPES = new Set([
   "image/jpeg",
   "image/png",
@@ -88,7 +88,9 @@ export async function POST(req: NextRequest) {
     (!session.readOnly &&
       (session.allowedSections.includes("media") ||
         session.allowedSections.includes("events") ||
-        session.allowedSections.includes("teamMembers")));
+        session.allowedSections.includes("teamMembers") ||
+        session.allowedSections.includes("faculty") ||
+        session.allowedSections.includes("mediaGallery")));
   if (!canUpload) {
     return NextResponse.json(
       { error: "Your role does not have permission to upload media." },
@@ -110,7 +112,7 @@ export async function POST(req: NextRequest) {
     const label = String(formData.get("label") || "");
 
     if (!ALLOWED_CATEGORIES.has(category)) {
-      return NextResponse.json({ error: "Category must be 'events' or 'team'." }, { status: 400 });
+      return NextResponse.json({ error: "Category must be 'events', 'team', 'faculty', or 'showcase'." }, { status: 400 });
     }
 
     if (!(file instanceof File)) {
@@ -181,7 +183,13 @@ export async function DELETE(req: NextRequest) {
   try {
     const body = (await req.json()) as { url?: string };
     const url = body?.url || "";
-    if (!url || (!url.includes("/events/") && !url.includes("/team/"))) {
+    if (
+      !url ||
+      (!url.includes("/events/") &&
+        !url.includes("/team/") &&
+        !url.includes("/faculty/") &&
+        !url.includes("/showcase/"))
+    ) {
       return NextResponse.json({ error: "Invalid blob URL." }, { status: 400 });
     }
 

@@ -59,8 +59,10 @@ import {
   FaBroom,
   FaUserShield,
   FaGlobe,
+  FaChalkboardTeacher,
+  FaPhotoVideo,
 } from "react-icons/fa";
-import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
+import type { Event, TeamMember, FAQ, Sponsor, FacultyMember, MediaPost } from "@/types";
 import WorkspaceHub, { computeReadinessScore } from "./WorkspaceHub";
 import {
   useSiteContent,
@@ -76,13 +78,17 @@ import type {
   RolePermissionKey,
 } from "@/lib/adminTypes";
 import RolesManager from "./RolesManager";
+import FacultyManager from "./FacultyManager";
+import MediaShowcaseManager from "./MediaShowcaseManager";
 
 type SectionTab =
   | "overview"
   | "workspace"
   | "events"
   | "team"
+  | "faculty"
   | "media"
+  | "showcase"
   | "banner"
   | "faqs"
   | "partners"
@@ -100,6 +106,8 @@ type MediaExtFilter = "all" | "jpg" | "png" | "webp" | "gif";
 type CmsSectionKey =
   | "events"
   | "teamMembers"
+  | "faculty"
+  | "mediaGallery"
   | "faqs"
   | "sponsors"
   | "features"
@@ -375,6 +383,8 @@ export default function AdminCMSPage() {
   // Local editable drafts synced from live site context
   const [eventsDraft, setEventsDraft] = useState<Event[]>(site.events);
   const [teamDraft, setTeamDraft] = useState<TeamMember[]>(site.teamMembers);
+  const [facultyDraft, setFacultyDraft] = useState<FacultyMember[]>(site.faculty);
+  const [mediaGalleryDraft, setMediaGalleryDraft] = useState<MediaPost[]>(site.mediaGallery);
   const [faqsDraft, setFaqsDraft] = useState<FAQ[]>(site.faqs);
   const [sponsorsDraft, setSponsorsDraft] = useState<Sponsor[]>(site.sponsors);
   const [featuresDraft, setFeaturesDraft] = useState<FeatureItem[]>(site.features);
@@ -410,6 +420,8 @@ export default function AdminCMSPage() {
     const timer = window.setTimeout(() => {
       if (!dirtyRef.current.events) setEventsDraft(site.events);
       if (!dirtyRef.current.team) setTeamDraft(site.teamMembers);
+      if (!dirtyRef.current.faculty) setFacultyDraft(site.faculty);
+      if (!dirtyRef.current.showcase) setMediaGalleryDraft(site.mediaGallery);
       if (!dirtyRef.current.faqs) setFaqsDraft(site.faqs);
       if (!dirtyRef.current.partners) setSponsorsDraft(site.sponsors);
       if (!dirtyRef.current.tracks) {
@@ -427,6 +439,8 @@ export default function AdminCMSPage() {
   }, [
     site.events,
     site.teamMembers,
+    site.faculty,
+    site.mediaGallery,
     site.faqs,
     site.sponsors,
     site.features,
@@ -1647,7 +1661,9 @@ export default function AdminCMSPage() {
     { id: "workspace", label: "Workspace", count: computeReadinessScore({ events: eventsDraft, teamMembers: teamDraft, faqs: faqsDraft, sponsors: sponsorsDraft, siteInfo: infoDraft }), icon: FaRocket },
     { id: "events", label: "Events", count: eventsDraft.length, icon: FaCalendarAlt },
     { id: "team", label: "Team", count: teamDraft.length, icon: FaUsers },
-    { id: "media", label: "Media", count: totalMediaCount, icon: FaImage },
+    { id: "faculty", label: "Faculty", count: facultyDraft.length, icon: FaChalkboardTeacher },
+    { id: "media", label: "Media Uploads", count: totalMediaCount, icon: FaImage },
+    { id: "showcase", label: "Media Tab", count: mediaGalleryDraft.length, icon: FaPhotoVideo },
     { id: "banner", label: "Banner", icon: FaBullhorn, dirty: dirtyTabs.banner },
     { id: "faqs", label: "FAQs", count: faqsDraft.length, icon: FaQuestionCircle, dirty: dirtyTabs.faqs },
     { id: "partners", label: "Partners", count: sponsorsDraft.length, icon: FaBuilding, dirty: dirtyTabs.partners },
@@ -1666,7 +1682,9 @@ export default function AdminCMSPage() {
     : [
         "events",
         "teamMembers",
+        "faculty",
         "media",
+        "mediaGallery",
         "announcement",
         "faqs",
         "sponsors",
@@ -1691,7 +1709,9 @@ export default function AdminCMSPage() {
     if (t === "roles" || t === "backup") return false;
     if (t === "events") return effectiveAllowed.includes("events");
     if (t === "team") return effectiveAllowed.includes("teamMembers");
+    if (t === "faculty") return effectiveAllowed.includes("faculty");
     if (t === "media") return effectiveAllowed.includes("media");
+    if (t === "showcase") return effectiveAllowed.includes("mediaGallery");
     if (t === "banner")
       return effectiveAllowed.includes("announcement") || effectiveAllowed.includes("maintenance");
     if (t === "faqs") return effectiveAllowed.includes("faqs");
@@ -1882,6 +1902,12 @@ export default function AdminCMSPage() {
                 </a>
                 <a href="/team" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
                   Team
+                </a>
+                <a href="/faculty" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
+                  Faculty
+                </a>
+                <a href="/media" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
+                  Media
                 </a>
                 <a href="/contact" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
                   Contact
@@ -5436,6 +5462,8 @@ export default function AdminCMSPage() {
                     { key: "showEvents" as const, label: "Events Section" },
                     { key: "showTracks" as const, label: "ECS Tracks" },
                     { key: "showTeam" as const, label: "Team Roster" },
+                    { key: "showFaculty" as const, label: "Faculty Page" },
+                    { key: "showMedia" as const, label: "Media Page" },
                     { key: "showPartners" as const, label: "Partners" },
                     { key: "showFaqs" as const, label: "FAQs" },
                     { key: "showTechStack" as const, label: "Tech Stack Marquee" },
@@ -5446,7 +5474,7 @@ export default function AdminCMSPage() {
                     >
                       <input
                         type="checkbox"
-                        checked={pagesDraft[item.key]}
+                        checked={pagesDraft[item.key] !== false}
                         onChange={(e) => {
                           setPagesDraft({ ...pagesDraft, [item.key]: e.target.checked });
                           markDirty("pages");
@@ -5458,6 +5486,40 @@ export default function AdminCMSPage() {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* FACULTY DIRECTORY */}
+          {tab === "faculty" && canAccessTab("faculty") && (
+            <FacultyManager
+              adminKey={adminKey}
+              authUser={authUser || undefined}
+              faculty={facultyDraft}
+              readOnly={effectiveReadOnly}
+              onSave={(next, prev, label, allowUndo = true) => {
+                void optimisticSave("faculty", next, prev, label, {
+                  allowUndo,
+                  applyLocal: (d) => setFacultyDraft(d),
+                });
+              }}
+              onToast={(type, text) => pushToast(type, text)}
+            />
+          )}
+
+          {/* MEDIA TAB SHOWCASE */}
+          {tab === "showcase" && canAccessTab("showcase") && (
+            <MediaShowcaseManager
+              adminKey={adminKey}
+              authUser={authUser || undefined}
+              posts={mediaGalleryDraft}
+              readOnly={effectiveReadOnly}
+              onSave={(next, prev, label, allowUndo = true) => {
+                void optimisticSave("mediaGallery", next, prev, label, {
+                  allowUndo,
+                  applyLocal: (d) => setMediaGalleryDraft(d),
+                });
+              }}
+              onToast={(type, text) => pushToast(type, text)}
+            />
           )}
 
           {/* ROLES & ACCESS CONTROL (OWNER ONLY) */}

@@ -1,4 +1,4 @@
-import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
+import type { Event, TeamMember, FacultyMember, MediaPost, FAQ, Sponsor } from "@/types";
 
 export interface FeatureItem {
   title: string;
@@ -24,6 +24,8 @@ export interface SitePagesConfig {
   showEvents: boolean;
   showTracks: boolean;
   showTeam: boolean;
+  showFaculty?: boolean;
+  showMedia?: boolean;
   showPartners: boolean;
   showFaqs: boolean;
   showTechStack: boolean;
@@ -58,6 +60,8 @@ export interface ActivityEntry {
 export type RolePermissionKey =
   | "events"
   | "teamMembers"
+  | "faculty"
+  | "mediaGallery"
   | "media"
   | "announcement"
   | "faqs"
@@ -104,6 +108,8 @@ export interface AuthSessionInfo {
 export interface SiteContentData {
   events?: Event[];
   teamMembers?: TeamMember[];
+  faculty?: FacultyMember[];
+  mediaGallery?: MediaPost[];
   faqs?: FAQ[];
   sponsors?: Sponsor[];
   features?: FeatureItem[];

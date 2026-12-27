@@ -18,6 +18,8 @@ import type {
 const ALLOWED_SECTIONS = new Set([
   "events",
   "teamMembers",
+  "faculty",
+  "mediaGallery",
   "faqs",
   "sponsors",
   "features",
