@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useMemo } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   FaIdBadge,
   FaUserGraduate,
@@ -14,6 +14,9 @@ import {
   FaRedo,
   FaMagic,
   FaShieldAlt,
+  FaCopy,
+  FaPrint,
+  FaCheckCircle,
 } from "react-icons/fa";
 import { useSiteContent } from "@/lib/SiteContentContext";
 
@@ -114,7 +117,6 @@ function buildMatrix(passId: string): boolean[][] {
   for (let r = 0; r < 9; r++) {
     const row: boolean[] = [];
     for (let c = 0; c < 9; c++) {
-      // Corner finder marks for clean QR look
       const inTL = r < 3 && c < 3;
       const inTR = r < 3 && c > 5;
       const inBL = r > 5 && c < 3;
@@ -130,6 +132,91 @@ function buildMatrix(passId: string): boolean[][] {
     grid.push(row);
   }
   return grid;
+}
+
+/** Resize uploaded avatar images client-side so PNG rendering stays instant and crisp */
+async function resizeImageToDataUrl(file: File, maxSize = 512): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        reject(new Error("Invalid image data."));
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => reject(new Error("Unsupported image format."));
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext("2d");
+        if (!ctx) {
+          resolve(reader.result as string);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        try {
+          resolve(c.toDataURL("image/webp", 0.88));
+        } catch {
+          resolve(c.toDataURL("image/jpeg", 0.88));
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Reliable clipboard copy with textarea fallback for restricted browsers / WebViews */
+async function copyToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // fall through to execCommand fallback
+    }
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Load image for canvas export; returns null on CORS/network failure instead of tainting canvas */
+async function loadSafeCanvasImage(src: string): Promise<HTMLImageElement | null> {
+  if (!src) return null;
+  const isDataOrLocal = src.startsWith("data:") || src.startsWith("/");
+  return new Promise((resolve) => {
+    const img = new Image();
+    if (!isDataOrLocal) {
+      img.crossOrigin = "anonymous";
+    }
+    const timer = window.setTimeout(() => resolve(null), 5000);
+    img.onload = () => {
+      window.clearTimeout(timer);
+      resolve(img);
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = src;
+  });
 }
 
 export default function BuildMyPass() {
@@ -148,14 +235,17 @@ export default function BuildMyPass() {
   const [facultyDesignation, setFacultyDesignation] = useState("Faculty Mentor");
   const [facultyDept, setFacultyDept] = useState("Dept. of ECS");
   const [facultySpec, setFacultySpec] = useState("");
+  const [activeFacultyId, setActiveFacultyId] = useState<number | null>(null);
 
   const [theme, setTheme] = useState<PassThemeKey>("blue");
   const [photoDataUrl, setPhotoDataUrl] = useState<string>("");
   const [issuedPassId, setIssuedPassId] = useState<string>("");
   const [issuing, setIssuing] = useState(false);
-  const [issueError, setIssueError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [savedPng, setSavedPng] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copiedShare, setCopiedShare] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const activeTheme = THEMES[theme];
@@ -166,42 +256,53 @@ export default function BuildMyPass() {
   const passId = issuedPassId || makePreviewId(passType, displayName);
   const matrix = useMemo(() => buildMatrix(passId), [passId]);
 
-  const handlePhotoPick = (file: File | null) => {
+  const invalidateIssued = () => {
+    if (issuedPassId) setIssuedPassId("");
+    setFeedback(null);
+  };
+
+  const handlePhotoPick = async (file: File | null) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
-      setIssueError("Please select an image file (PNG, JPG, or WebP).");
+      setFeedback({ type: "err", text: "Please select a PNG, JPG, or WebP image file." });
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setPhotoDataUrl(reader.result);
-        setIssueError(null);
-      }
-    };
-    reader.readAsDataURL(file);
+    if (file.size > 12 * 1024 * 1024) {
+      setFeedback({ type: "err", text: "Image is too large (max 12 MB). Please pick a smaller photo." });
+      return;
+    }
+    try {
+      const resized = await resizeImageToDataUrl(file, 512);
+      setPhotoDataUrl(resized);
+      setFeedback({ type: "ok", text: "Photo added to your pass!" });
+    } catch {
+      setFeedback({ type: "err", text: "Could not process that image. Try another photo." });
+    }
+    if (fileRef.current) fileRef.current.value = "";
   };
 
   const handleApplyFacultyPreset = (memberId: number) => {
     const picked = visibleFaculty.find((f) => f.id === memberId);
     if (!picked) return;
     setPassType("faculty");
+    setActiveFacultyId(picked.id);
     setName(picked.name);
     setFacultyDesignation(picked.designation || "Faculty Mentor");
     setFacultyDept(picked.department || "Dept. of ECS");
     setFacultySpec((picked.specialization || "").replace(/\.$/, ""));
     setPhotoDataUrl(picked.image || "");
     setIssuedPassId("");
-    setIssueError(null);
+    setFeedback({ type: "ok", text: `Loaded ${picked.name}'s profile.` });
   };
 
   const handleIssuePass = async () => {
+    if (issuing) return;
     if (!name.trim()) {
-      setIssueError("Enter your name first to generate an official pass.");
+      setFeedback({ type: "err", text: "Enter your full name first to issue an official pass." });
       return;
     }
     setIssuing(true);
-    setIssueError(null);
+    setFeedback(null);
     try {
       const res = await fetch("/api/passes", {
         method: "POST",
@@ -219,25 +320,35 @@ export default function BuildMyPass() {
       const json = (await res.json().catch(() => ({}))) as {
         pass?: { passId: string };
         error?: string;
+        savedToCloud?: boolean;
       };
       if (!res.ok || !json.pass) {
-        setIssueError(json.error || "Could not issue pass right now.");
+        setFeedback({ type: "err", text: json.error || "Could not issue pass right now." });
         return;
       }
       setIssuedPassId(json.pass.passId);
+      setFeedback({
+        type: "ok",
+        text: json.savedToCloud
+          ? `Official pass ${json.pass.passId} issued and saved! Admins can verify it anytime.`
+          : `Pass ${json.pass.passId} generated! (Cloud storage not connected locally.)`,
+      });
     } catch {
-      setIssueError("Network error while issuing pass. You can still download the PNG!");
+      setFeedback({
+        type: "err",
+        text: "Network error while issuing pass. You can still download the PNG badge!",
+      });
     } finally {
       setIssuing(false);
     }
   };
 
-  const handleDownloadPng = async () => {
+  const renderPassCanvas = async (): Promise<HTMLCanvasElement | null> => {
     const canvas = document.createElement("canvas");
     canvas.width = 960;
     canvas.height = 1280;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) return null;
 
     // Background grid
     ctx.fillStyle = "#F4F7FC";
@@ -284,11 +395,7 @@ export default function BuildMyPass() {
     ctx.stroke();
     ctx.fillStyle = activeTheme.accentText;
     ctx.font = "900 24px system-ui, sans-serif";
-    ctx.fillText(
-      passType === "faculty" ? "FACULTY PASS" : "STUDENT PASS",
-      cx + 96,
-      cy + 94
-    );
+    ctx.fillText(passType === "faculty" ? "FACULTY PASS" : "STUDENT PASS", cx + 96, cy + 94);
 
     // Handle top right
     ctx.fillStyle = activeTheme.text;
@@ -299,10 +406,12 @@ export default function BuildMyPass() {
     ctx.textAlign = "left";
     ctx.globalAlpha = 1;
 
-    // Avatar circle
+    // Avatar circle (CORS-safe image loading with initials fallback)
     const ax = 480;
     const ay = cy + 290;
     const ar = 115;
+    const loadedImg = photoDataUrl ? await loadSafeCanvasImage(photoDataUrl) : null;
+
     ctx.save();
     ctx.beginPath();
     ctx.arc(ax, ay, ar, 0, Math.PI * 2);
@@ -311,20 +420,11 @@ export default function BuildMyPass() {
     ctx.fill();
     ctx.clip();
 
-    if (photoDataUrl) {
-      await new Promise<void>((resolve) => {
-        const img = new Image();
-        img.crossOrigin = "anonymous";
-        img.onload = () => {
-          const scale = Math.max((ar * 2) / img.width, (ar * 2) / img.height);
-          const w = img.width * scale;
-          const h = img.height * scale;
-          ctx.drawImage(img, ax - w / 2, ay - h / 2, w, h);
-          resolve();
-        };
-        img.onerror = () => resolve();
-        img.src = photoDataUrl;
-      });
+    if (loadedImg) {
+      const scale = Math.max((ar * 2) / loadedImg.width, (ar * 2) / loadedImg.height);
+      const w = loadedImg.width * scale;
+      const h = loadedImg.height * scale;
+      ctx.drawImage(loadedImg, ax - w / 2, ay - h / 2, w, h);
     } else {
       ctx.fillStyle = "#E4ECFA";
       ctx.fillRect(ax - ar, ay - ar, ar * 2, ar * 2);
@@ -346,18 +446,19 @@ export default function BuildMyPass() {
     // Name
     ctx.fillStyle = activeTheme.text;
     ctx.textAlign = "center";
-    ctx.font = "900 58px system-ui, sans-serif";
+    ctx.font = "900 56px system-ui, sans-serif";
     ctx.fillText(displayName.toUpperCase(), 480, cy + 485, cw - 96);
 
-    // Subtitle pill
+    // Subtitle
     ctx.font = "800 28px system-ui, sans-serif";
     ctx.globalAlpha = 0.92;
     ctx.fillText(subtitle, 480, cy + 540, cw - 96);
     ctx.globalAlpha = 1;
 
-    // Divider box with metadata
+    // Metadata box
     ctx.fillStyle = "rgba(255,255,255,0.14)";
-    ctx.strokeStyle = activeTheme.text === "#FFFFFF" ? "rgba(255,255,255,0.3)" : "rgba(9,21,41,0.2)";
+    ctx.strokeStyle =
+      activeTheme.text === "#FFFFFF" ? "rgba(255,255,255,0.3)" : "rgba(9,21,41,0.2)";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.roundRect(cx + 56, cy + 590, cw - 112, 160, 24);
@@ -394,7 +495,6 @@ export default function BuildMyPass() {
     ctx.fill();
     ctx.stroke();
 
-    // Draw deterministic QR matrix
     const qrX = cx + 88;
     const qrY = cy + 826;
     const cell = 18;
@@ -407,12 +507,11 @@ export default function BuildMyPass() {
       });
     });
 
-    // Pass ID text
     ctx.fillStyle = "#43526B";
     ctx.font = "800 18px system-ui, sans-serif";
-    ctx.fillText("OFFICIAL PASS ID", cx + 290, cy + 872);
+    ctx.fillText(issuedPassId ? "VERIFIED PASS ID" : "OFFICIAL PASS ID", cx + 290, cy + 872);
     ctx.fillStyle = "#1246B5";
-    ctx.font = "900 36px monospace";
+    ctx.font = "900 34px monospace";
     ctx.fillText(passId, cx + 290, cy + 920);
     ctx.fillStyle = "#091529";
     ctx.font = "700 20px system-ui, sans-serif";
@@ -421,34 +520,112 @@ export default function BuildMyPass() {
     ctx.font = "600 17px system-ui, sans-serif";
     ctx.fillText("AIKTC, New Panvel", cx + 290, cy + 995);
 
-    const a = document.createElement("a");
-    a.download = `elite-pass-${passId.toLowerCase()}.png`;
-    a.href = canvas.toDataURL("image/png");
-    a.click();
-    setSavedPng(true);
-    window.setTimeout(() => setSavedPng(false), 2200);
+    return canvas;
+  };
+
+  const handleDownloadPng = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      const canvas = await renderPassCanvas();
+      if (!canvas) {
+        setFeedback({ type: "err", text: "Could not render pass PNG in this browser." });
+        return;
+      }
+
+      const filename = `elite-pass-${passId.toLowerCase()}.png`;
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), "image/png")
+      );
+
+      const a = document.createElement("a");
+      a.download = filename;
+      let objectUrl: string | null = null;
+
+      if (blob) {
+        objectUrl = URL.createObjectURL(blob);
+        a.href = objectUrl;
+      } else {
+        a.href = canvas.toDataURL("image/png");
+      }
+
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      if (objectUrl) {
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl!), 1500);
+      }
+
+      setSavedPng(true);
+      setFeedback({ type: "ok", text: `Downloaded ${filename}` });
+      window.setTimeout(() => setSavedPng(false), 2200);
+    } catch {
+      setFeedback({
+        type: "err",
+        text: "PNG export failed (likely photo security restriction). Try re-uploading your photo.",
+      });
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const handlePrintBadge = async () => {
+    try {
+      const canvas = await renderPassCanvas();
+      if (!canvas) return;
+      const dataUrl = canvas.toDataURL("image/png");
+      const w = window.open("", "_blank", "width=600,height=800");
+      if (!w) {
+        setFeedback({ type: "err", text: "Pop-up blocked — allow pop-ups to print your badge." });
+        return;
+      }
+      w.document.write(
+        `<!doctype html><html><head><title>${passId} — The Elite Club Pass</title>` +
+          `<style>body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#F4F7FC;}img{max-width:420px;width:92%;height:auto;border-radius:18px;}@media print{body{background:#fff;}img{max-width:3.4in;}}</style>` +
+          `</head><body><img src="${dataUrl}" alt="${passId}" /><script>window.onload=()=>window.print();</script></body></html>`
+      );
+      w.document.close();
+    } catch {
+      setFeedback({ type: "err", text: "Could not open print preview for this badge." });
+    }
+  };
+
+  const handleCopyPassId = async () => {
+    const ok = await copyToClipboard(passId);
+    if (ok) {
+      setCopiedId(true);
+      setFeedback({ type: "ok", text: `Copied Pass ID: ${passId}` });
+      window.setTimeout(() => setCopiedId(false), 1800);
+    } else {
+      setFeedback({ type: "err", text: "Could not copy Pass ID automatically." });
+    }
   };
 
   const handleShare = async () => {
-    const shareText = `Check out my ${passType === "faculty" ? "Faculty" : "Student"} Pass for The Elite Club (AIKTC Dept. of ECS) — Pass ID: ${passId}. Build yours & tag @eliteclub_aiktc!`;
+    const shareText = `Check out my ${
+      passType === "faculty" ? "Faculty" : "Student"
+    } Pass for The Elite Club (AIKTC Dept. of ECS) — Pass ID: ${passId}. Build yours & tag @eliteclub_aiktc!`;
     const url = typeof window !== "undefined" ? `${window.location.origin}/#build-my-pass` : "";
 
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
         await navigator.share({ title: "My Elite Club Pass", text: shareText, url });
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2200);
+        setCopiedShare(true);
+        window.setTimeout(() => setCopiedShare(false), 2200);
         return;
-      } catch {
-        // fallback to clipboard
+      } catch (err) {
+        // User cancelled share sheet -> don't show error
+        if (err instanceof Error && err.name === "AbortError") return;
       }
     }
-    try {
-      await navigator.clipboard.writeText(`${shareText} ${url}`.trim());
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2200);
-    } catch {
-      // ignore
+
+    const ok = await copyToClipboard(`${shareText} ${url}`.trim());
+    if (ok) {
+      setCopiedShare(true);
+      setFeedback({ type: "ok", text: "Share link & Pass details copied to clipboard!" });
+      window.setTimeout(() => setCopiedShare(false), 2200);
+    } else {
+      setFeedback({ type: "err", text: "Could not share or copy automatically." });
     }
   };
 
@@ -457,12 +634,18 @@ export default function BuildMyPass() {
     setStudentRoll("");
     setFacultySpec("");
     setPhotoDataUrl("");
+    setActiveFacultyId(null);
     setIssuedPassId("");
-    setIssueError(null);
+    setFeedback(null);
+    if (fileRef.current) fileRef.current.value = "";
   };
 
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(
-    `I just built my official ${passType === "faculty" ? "Faculty" : "Student"} Pass for The Elite Club (AIKTC Dept. of ECS)!\nName: ${displayName}\nPass ID: ${passId}\nTag @eliteclub_aiktc`
+    `I just built my official ${
+      passType === "faculty" ? "Faculty" : "Student"
+    } Pass for The Elite Club (AIKTC Dept. of ECS)!\nName: ${displayName}\nPass ID: ${passId}\nTag @eliteclub_aiktc\n${
+      typeof window !== "undefined" ? `${window.location.origin}/#build-my-pass` : ""
+    }`
   )}`;
 
   return (
@@ -484,7 +667,7 @@ export default function BuildMyPass() {
               </h2>
               <p className="text-sm sm:text-base text-[#43526B] font-medium mt-3 max-w-xl leading-relaxed">
                 Generate your personalized Student or Faculty pass in seconds, issue a verified
-                Pass ID, download the crisp PNG badge, and share it with your squad.
+                Pass ID, download the crisp PNG badge, print it, or share it with your squad.
               </p>
             </div>
 
@@ -494,9 +677,10 @@ export default function BuildMyPass() {
                 type="button"
                 onClick={() => {
                   setPassType("student");
-                  setIssuedPassId("");
+                  setActiveFacultyId(null);
+                  invalidateIssued();
                 }}
-                className={`inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
+                className={`min-h-[40px] inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
                   passType === "student"
                     ? "bg-[#1246B5] text-white"
                     : "text-[#091529] hover:bg-[#E4ECFA]"
@@ -508,9 +692,9 @@ export default function BuildMyPass() {
                 type="button"
                 onClick={() => {
                   setPassType("faculty");
-                  setIssuedPassId("");
+                  invalidateIssued();
                 }}
-                className={`inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
+                className={`min-h-[40px] inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
                   passType === "faculty"
                     ? "bg-[#091529] text-[#F2A900]"
                     : "text-[#091529] hover:bg-[#E4ECFA]"
@@ -526,21 +710,34 @@ export default function BuildMyPass() {
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#43526B]">
                   Quick-fill:
                 </span>
-                {visibleFaculty.slice(0, 4).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => handleApplyFacultyPreset(f.id)}
-                    className="px-3 py-1 rounded-full bg-[#E4ECFA] border border-[#091529]/30 text-[11px] font-bold text-[#091529] hover:bg-[#F2A900] cursor-pointer"
-                  >
-                    {f.name}
-                  </button>
-                ))}
+                {visibleFaculty.slice(0, 6).map((f) => {
+                  const selected = activeFacultyId === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => handleApplyFacultyPreset(f.id)}
+                      className={`px-3 py-1 rounded-full border-2 text-[11px] font-bold transition-colors cursor-pointer ${
+                        selected
+                          ? "bg-[#F2A900] text-[#091529] border-[#091529]"
+                          : "bg-[#E4ECFA] border-[#091529]/25 text-[#091529] hover:bg-[#F2A900]"
+                      }`}
+                    >
+                      {f.name}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
             {/* Form Inputs */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleIssuePass();
+              }}
+              className="grid grid-cols-1 sm:grid-cols-2 gap-3.5"
+            >
               <div className="sm:col-span-2">
                 <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
                   Full Name *
@@ -551,7 +748,8 @@ export default function BuildMyPass() {
                   value={name}
                   onChange={(e) => {
                     setName(e.target.value);
-                    setIssuedPassId("");
+                    setActiveFacultyId(null);
+                    invalidateIssued();
                   }}
                   placeholder={
                     passType === "faculty"
@@ -570,7 +768,10 @@ export default function BuildMyPass() {
                     </label>
                     <select
                       value={studentYear}
-                      onChange={(e) => setStudentYear(e.target.value)}
+                      onChange={(e) => {
+                        setStudentYear(e.target.value);
+                        invalidateIssued();
+                      }}
                       className="w-full px-3 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-bold text-[#091529]"
                     >
                       {STUDENT_YEARS.map((y) => (
@@ -586,7 +787,10 @@ export default function BuildMyPass() {
                     </label>
                     <select
                       value={studentTrack}
-                      onChange={(e) => setStudentTrack(e.target.value)}
+                      onChange={(e) => {
+                        setStudentTrack(e.target.value);
+                        invalidateIssued();
+                      }}
                       className="w-full px-3 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-bold text-[#091529]"
                     >
                       {STUDENT_TRACKS.map((t) => (
@@ -604,7 +808,10 @@ export default function BuildMyPass() {
                       type="text"
                       maxLength={40}
                       value={studentRoll}
-                      onChange={(e) => setStudentRoll(e.target.value)}
+                      onChange={(e) => {
+                        setStudentRoll(e.target.value);
+                        invalidateIssued();
+                      }}
                       placeholder="e.g. 22ECS042"
                       className="w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-medium text-[#091529]"
                     />
@@ -618,7 +825,10 @@ export default function BuildMyPass() {
                     </label>
                     <select
                       value={facultyDesignation}
-                      onChange={(e) => setFacultyDesignation(e.target.value)}
+                      onChange={(e) => {
+                        setFacultyDesignation(e.target.value);
+                        invalidateIssued();
+                      }}
                       className="w-full px-3 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-bold text-[#091529]"
                     >
                       {FACULTY_DESIGNATIONS.map((d) => (
@@ -636,7 +846,10 @@ export default function BuildMyPass() {
                       type="text"
                       maxLength={40}
                       value={facultyDept}
-                      onChange={(e) => setFacultyDept(e.target.value)}
+                      onChange={(e) => {
+                        setFacultyDept(e.target.value);
+                        invalidateIssued();
+                      }}
                       placeholder="Dept. of ECS"
                       className="w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-semibold text-[#091529]"
                     />
@@ -649,14 +862,17 @@ export default function BuildMyPass() {
                       type="text"
                       maxLength={60}
                       value={facultySpec}
-                      onChange={(e) => setFacultySpec(e.target.value)}
+                      onChange={(e) => {
+                        setFacultySpec(e.target.value);
+                        invalidateIssued();
+                      }}
                       placeholder="e.g. Cyber security, Embedded Systems"
                       className="w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-medium text-[#091529]"
                     />
                   </div>
                 </>
               )}
-            </div>
+            </form>
 
             {/* Theme Picker + Photo Upload */}
             <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
@@ -671,10 +887,14 @@ export default function BuildMyPass() {
                     <button
                       key={key}
                       type="button"
-                      onClick={() => setTheme(key)}
+                      onClick={() => {
+                        setTheme(key);
+                        invalidateIssued();
+                      }}
                       title={t.label}
+                      aria-label={`Select ${t.label} theme`}
                       style={{ backgroundColor: t.bg }}
-                      className={`w-8 h-8 rounded-full border-2 cursor-pointer transition-transform ${
+                      className={`w-9 h-9 rounded-full border-2 cursor-pointer transition-transform ${
                         active
                           ? "border-[#091529] scale-110 ring-2 ring-[#F2A900]"
                           : "border-[#091529]/40 hover:scale-105"
@@ -690,12 +910,12 @@ export default function BuildMyPass() {
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={(e) => handlePhotoPick(e.target.files?.[0] || null)}
+                  onChange={(e) => void handlePhotoPick(e.target.files?.[0] || null)}
                 />
                 <button
                   type="button"
                   onClick={() => fileRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#E4ECFA] border-2 border-[#091529] text-xs font-extrabold text-[#091529] hover:bg-[#F2A900] cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#E4ECFA] border-2 border-[#091529] text-xs font-extrabold text-[#091529] hover:bg-[#F2A900] cursor-pointer"
                 >
                   <FaCamera className="w-3.5 h-3.5" />
                   {photoDataUrl ? "Change Photo" : "Add Photo"}
@@ -703,7 +923,10 @@ export default function BuildMyPass() {
                 {photoDataUrl && (
                   <button
                     type="button"
-                    onClick={() => setPhotoDataUrl("")}
+                    onClick={() => {
+                      setPhotoDataUrl("");
+                      if (fileRef.current) fileRef.current.value = "";
+                    }}
                     className="text-xs font-bold text-[#43526B] hover:text-red-600 cursor-pointer"
                   >
                     Remove
@@ -712,27 +935,45 @@ export default function BuildMyPass() {
               </div>
             </div>
 
-            {issueError && (
-              <p className="text-xs font-bold text-red-700 bg-red-50 border-2 border-red-400 rounded-xl px-3.5 py-2">
-                {issueError}
-              </p>
-            )}
+            {/* Inline Status / Feedback Banner */}
+            <AnimatePresence>
+              {feedback && (
+                <motion.p
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  className={`flex items-center gap-2 text-xs font-bold rounded-xl px-3.5 py-2.5 border-2 ${
+                    feedback.type === "ok"
+                      ? "text-[#0E7C94] bg-[#E0F5F9] border-[#0E7C94]"
+                      : "text-red-700 bg-red-50 border-red-400"
+                  }`}
+                >
+                  {feedback.type === "ok" && <FaCheckCircle className="w-3.5 h-3.5 shrink-0" />}
+                  <span>{feedback.text}</span>
+                </motion.p>
+              )}
+            </AnimatePresence>
 
             {/* Action Buttons */}
-            <div className="flex flex-wrap gap-3 pt-1">
+            <div className="flex flex-wrap gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => void handleIssuePass()}
-                disabled={issuing}
-                className="crav-sticker-sm inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#F2A900] text-[#091529] text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-70"
+                disabled={issuing || Boolean(issuedPassId)}
+                className={`crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:cursor-default ${
+                  issuedPassId
+                    ? "bg-[#0E7C94] text-white"
+                    : "bg-[#F2A900] text-[#091529] disabled:opacity-70"
+                }`}
               >
                 {issuedPassId ? (
                   <>
-                    <FaShieldAlt className="w-3.5 h-3.5" /> Issued: {issuedPassId}
+                    <FaShieldAlt className="w-3.5 h-3.5" /> Verified: {issuedPassId}
                   </>
                 ) : (
                   <>
-                    <FaMagic className="w-3.5 h-3.5" /> {issuing ? "Issuing..." : "Issue Official Pass"}
+                    <FaMagic className="w-3.5 h-3.5" />
+                    {issuing ? "Issuing..." : "Issue Official Pass"}
                   </>
                 )}
               </button>
@@ -740,26 +981,43 @@ export default function BuildMyPass() {
               <button
                 type="button"
                 onClick={() => void handleDownloadPng()}
-                className="crav-sticker-sm inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#091529] text-[#F2A900] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                disabled={downloading}
+                className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#091529] text-[#F2A900] text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-70"
               >
-                {savedPng ? <FaCheck className="w-3.5 h-3.5" /> : <FaDownload className="w-3.5 h-3.5" />}
-                {savedPng ? "Saved PNG!" : "Download PNG"}
+                {savedPng ? (
+                  <FaCheck className="w-3.5 h-3.5" />
+                ) : (
+                  <FaDownload className="w-3.5 h-3.5" />
+                )}
+                {downloading ? "Exporting..." : savedPng ? "Saved PNG!" : "Download PNG"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handlePrintBadge()}
+                className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-4 py-3 rounded-full bg-white text-[#091529] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+              >
+                <FaPrint className="w-3.5 h-3.5" /> Print
               </button>
 
               <button
                 type="button"
                 onClick={() => void handleShare()}
-                className="crav-sticker-sm inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer"
               >
-                {copied ? <FaCheck className="w-3.5 h-3.5" /> : <FaShareAlt className="w-3.5 h-3.5" />}
-                {copied ? "Copied!" : "Share"}
+                {copiedShare ? (
+                  <FaCheck className="w-3.5 h-3.5" />
+                ) : (
+                  <FaShareAlt className="w-3.5 h-3.5" />
+                )}
+                {copiedShare ? "Copied!" : "Share"}
               </button>
 
               <a
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="crav-sticker-sm inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#E4ECFA] text-[#091529] text-xs font-extrabold uppercase tracking-wider"
+                className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#E4ECFA] text-[#091529] text-xs font-extrabold uppercase tracking-wider"
               >
                 <FaWhatsapp className="w-4 h-4 text-[#0E7C94]" />
                 WhatsApp
@@ -768,7 +1026,7 @@ export default function BuildMyPass() {
               <button
                 type="button"
                 onClick={handleReset}
-                className="inline-flex items-center gap-1.5 px-4 py-3 rounded-full border-2 border-[#091529]/25 text-xs font-bold text-[#43526B] hover:border-[#091529] cursor-pointer"
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-3 rounded-full border-2 border-[#091529]/25 text-xs font-bold text-[#43526B] hover:border-[#091529] cursor-pointer"
               >
                 <FaRedo className="w-3 h-3" /> Reset
               </button>
@@ -846,7 +1104,7 @@ export default function BuildMyPass() {
                 )}
               </div>
 
-              {/* Bottom QR Strip */}
+              {/* Bottom QR Strip with one-click Copy Pass ID */}
               <div className="bg-white text-[#091529] border-2 border-[#091529] rounded-2xl p-3 flex items-center gap-3">
                 <div className="grid grid-cols-9 gap-[1px] shrink-0 bg-white p-0.5">
                   {matrix.flatMap((row, r) =>
@@ -858,14 +1116,29 @@ export default function BuildMyPass() {
                     ))
                   )}
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <span className="text-[9px] font-extrabold uppercase tracking-wider text-[#43526B] block">
                     {issuedPassId ? "Verified Pass ID" : "Preview Pass ID"}
                   </span>
-                  <span className="font-mono text-sm font-black text-[#1246B5] block truncate">
-                    {passId}
-                  </span>
-                  <span className="text-[9px] font-bold text-[#091529]">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-mono text-sm font-black text-[#1246B5] truncate">
+                      {passId}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyPassId()}
+                      title="Copy Pass ID"
+                      aria-label="Copy Pass ID"
+                      className="p-1.5 rounded-lg bg-[#E4ECFA] text-[#1246B5] hover:bg-[#F2A900] hover:text-[#091529] cursor-pointer shrink-0"
+                    >
+                      {copiedId ? (
+                        <FaCheck className="w-2.5 h-2.5" />
+                      ) : (
+                        <FaCopy className="w-2.5 h-2.5" />
+                      )}
+                    </button>
+                  </div>
+                  <span className="text-[9px] font-bold text-[#091529] block">
                     The Elite Club · AIKTC ECS
                   </span>
                 </div>
