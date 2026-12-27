@@ -56,6 +56,8 @@ import {
   FaChevronLeft,
   FaChevronRight,
   FaBroom,
+  FaUserShield,
+  FaGlobe,
 } from "react-icons/fa";
 import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
 import CommandHub2027, { computeReadinessScore } from "./CommandHub2027";
@@ -65,7 +67,14 @@ import {
   type SiteInfo,
   type AnnouncementBanner,
   type MaintenanceConfig,
+  type SitePagesConfig,
 } from "@/lib/SiteContentContext";
+import type {
+  AuthSessionInfo,
+  PublicAdminUser,
+  RolePermissionKey,
+} from "@/app/api/content/route";
+import RolesManager from "./RolesManager";
 
 type SectionTab =
   | "overview"
@@ -78,6 +87,8 @@ type SectionTab =
   | "partners"
   | "tracks"
   | "info"
+  | "pages"
+  | "roles"
   | "backup";
 
 type MediaFolder = "events" | "team";
@@ -93,6 +104,7 @@ type CmsSectionKey =
   | "features"
   | "techStack"
   | "siteInfo"
+  | "sitePages"
   | "announcement"
   | "maintenance";
 
@@ -362,6 +374,10 @@ export default function AdminCMSPage() {
   const [featuresDraft, setFeaturesDraft] = useState<FeatureItem[]>(site.features);
   const [stackDraft, setStackDraft] = useState<string[]>(site.techStack);
   const [infoDraft, setInfoDraft] = useState<SiteInfo>(site.siteInfo);
+  const [pagesDraft, setPagesDraft] = useState<SitePagesConfig>(site.sitePages);
+  const [authSession, setAuthSession] = useState<AuthSessionInfo | null>(null);
+  const [roleUsers, setRoleUsers] = useState<PublicAdminUser[]>([]);
+  const [previewAsUser, setPreviewAsUser] = useState<PublicAdminUser | null>(null);
   const [bannerDraft, setBannerDraft] = useState<AnnouncementBanner>(site.announcement);
   const [maintenanceDraft, setMaintenanceDraft] = useState<MaintenanceConfig>(site.maintenance);
 
@@ -395,6 +411,7 @@ export default function AdminCMSPage() {
         setStackDraft(site.techStack);
       }
       if (!dirtyRef.current.info) setInfoDraft(site.siteInfo);
+      if (!dirtyRef.current.pages) setPagesDraft(site.sitePages);
       if (!dirtyRef.current.banner) {
         setBannerDraft(site.announcement);
         setMaintenanceDraft(site.maintenance);
@@ -409,6 +426,7 @@ export default function AdminCMSPage() {
     site.features,
     site.techStack,
     site.siteInfo,
+    site.sitePages,
     site.announcement,
     site.maintenance,
   ]);
@@ -718,6 +736,24 @@ export default function AdminCMSPage() {
   useEffect(() => {
     if (!adminKey) return;
     let cancelled = false;
+    fetch("/api/content", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-admin-key": adminKey },
+      body: JSON.stringify({ action: "authCheck" }),
+    })
+      .then(async (res) => {
+        if (cancelled) return;
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          sessionStorage.removeItem("elite_admin_key");
+          setAdminKey("");
+          setAuthError(json.error || "Incorrect password.");
+          return;
+        }
+        if (json.session) setAuthSession(json.session as AuthSessionInfo);
+        if (Array.isArray(json.adminUsers)) setRoleUsers(json.adminUsers as PublicAdminUser[]);
+      })
+      .catch(() => {});
     Promise.all([
       fetch("/api/media?category=events", { headers: { "x-admin-key": adminKey } }),
       fetch("/api/media?category=team", { headers: { "x-admin-key": adminKey } }),
@@ -754,6 +790,7 @@ export default function AdminCMSPage() {
       setStackDraft(site.techStack);
     }
     if (targetTab === "info") setInfoDraft(site.siteInfo);
+    if (targetTab === "pages") setPagesDraft(site.sitePages);
     if (targetTab === "banner") {
       setBannerDraft(site.announcement);
       setMaintenanceDraft(site.maintenance);
@@ -798,6 +835,11 @@ export default function AdminCMSPage() {
           void optimisticSave("siteInfo", infoDraft, site.siteInfo, "Club info saved", {
             clearDirtyTab: "info",
           });
+        } else if (tab === "pages") {
+          e.preventDefault();
+          void optimisticSave("sitePages", pagesDraft, site.sitePages, "Site pages saved", {
+            clearDirtyTab: "pages",
+          });
         } else if (tab === "banner") {
           e.preventDefault();
           void optimisticSave(
@@ -836,12 +878,14 @@ export default function AdminCMSPage() {
     featuresDraft,
     stackDraft,
     infoDraft,
+    pagesDraft,
     bannerDraft,
     site.faqs,
     site.sponsors,
     site.features,
     site.techStack,
     site.siteInfo,
+    site.sitePages,
     site.announcement,
     optimisticSave,
   ]);
@@ -1109,6 +1153,9 @@ export default function AdminCMSPage() {
   const handleSignOut = () => {
     sessionStorage.removeItem("elite_admin_key");
     setAdminKey("");
+    setAuthSession(null);
+    setRoleUsers([]);
+    setPreviewAsUser(null);
     setAuthError(null);
   };
 
@@ -1452,8 +1499,57 @@ export default function AdminCMSPage() {
     { id: "partners", label: "Partners", count: sponsorsDraft.length, icon: FaBuilding, dirty: dirtyTabs.partners },
     { id: "tracks", label: "Tracks", count: featuresDraft.length, icon: FaLayerGroup, dirty: dirtyTabs.tracks },
     { id: "info", label: "Club Info", icon: FaInfoCircle, dirty: dirtyTabs.info },
+    { id: "pages", label: "Site Pages", icon: FaGlobe, dirty: dirtyTabs.pages },
+    { id: "roles", label: "Roles", count: roleUsers.length, icon: FaUserShield },
     { id: "backup", label: "Backup", icon: FaDatabase },
   ];
+
+  const effectiveIsOwner = previewAsUser ? false : authSession ? authSession.isOwner : true;
+  const effectiveAllowed: RolePermissionKey[] = previewAsUser
+    ? previewAsUser.allowedSections
+    : authSession
+    ? authSession.allowedSections
+    : [
+        "events",
+        "teamMembers",
+        "media",
+        "announcement",
+        "faqs",
+        "sponsors",
+        "features",
+        "techStack",
+        "siteInfo",
+        "sitePages",
+        "maintenance",
+      ];
+  const effectiveDraftOnly = previewAsUser ? previewAsUser.draftOnly : Boolean(authSession?.draftOnly);
+  const effectiveReadOnly = previewAsUser ? previewAsUser.readOnly : Boolean(authSession?.readOnly);
+  const effectiveRoleLabel = previewAsUser
+    ? previewAsUser.roleLabel
+    : authSession?.roleLabel || "Owner";
+  const effectiveUserName = previewAsUser
+    ? previewAsUser.name
+    : authSession?.name || "Super Admin";
+
+  const canAccessTab = (t: SectionTab): boolean => {
+    if (effectiveIsOwner) return true;
+    if (t === "overview" || t === "hub2027") return true;
+    if (t === "roles" || t === "backup") return false;
+    if (t === "events") return effectiveAllowed.includes("events");
+    if (t === "team") return effectiveAllowed.includes("teamMembers");
+    if (t === "media") return effectiveAllowed.includes("media");
+    if (t === "banner")
+      return effectiveAllowed.includes("announcement") || effectiveAllowed.includes("maintenance");
+    if (t === "faqs") return effectiveAllowed.includes("faqs");
+    if (t === "partners") return effectiveAllowed.includes("sponsors");
+    if (t === "tracks")
+      return effectiveAllowed.includes("features") || effectiveAllowed.includes("techStack");
+    if (t === "info") return effectiveAllowed.includes("siteInfo");
+    if (t === "pages") return effectiveAllowed.includes("sitePages");
+    return false;
+  };
+
+  const visibleNavItems = navItems.filter((item) => canAccessTab(item.id));
 
   const filteredFaqs = faqsDraft.filter((f) => {
     const q = faqSearch.trim().toLowerCase();
@@ -1586,7 +1682,7 @@ export default function AdminCMSPage() {
           </div>
 
           <nav className="flex lg:flex-col gap-1 overflow-x-auto pb-1 lg:pb-0">
-            {navItems.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
               return (
@@ -1653,6 +1749,46 @@ export default function AdminCMSPage() {
 
         {/* Main Content */}
         <section className="flex-1 min-w-0 w-full space-y-5">
+          {/* PREVIEW AS ROLE BANNER */}
+          {previewAsUser && (
+            <div className="bg-[#F2A900] text-[#091529] border-2 border-[#091529] rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
+              <span>
+                Previewing as {previewAsUser.name} ({previewAsUser.roleLabel}) — restricted view active
+              </span>
+              <button
+                onClick={() => setPreviewAsUser(null)}
+                className="px-3 py-1 rounded-full bg-[#091529] text-[#F2A900] cursor-pointer"
+              >
+                Exit Preview
+              </button>
+            </div>
+          )}
+
+          {/* ASSIGNED MEMBER ROLE BADGE */}
+          {!effectiveIsOwner && (
+            <div className="bg-white border-2 border-[#1246B5] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#1246B5] text-white font-extrabold uppercase text-[10px]">
+                  {effectiveRoleLabel}
+                </span>
+                <span className="font-bold text-[#091529]">Signed in as {effectiveUserName}</span>
+                {effectiveDraftOnly && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                    Draft-Only (Owner publishes)
+                  </span>
+                )}
+                {effectiveReadOnly && (
+                  <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-800 font-bold text-[10px]">
+                    Read-Only
+                  </span>
+                )}
+              </div>
+              <span className="text-[11px] text-[#43526B] font-semibold">
+                {effectiveAllowed.length} section{effectiveAllowed.length === 1 ? "" : "s"} enabled
+              </span>
+            </div>
+          )}
+
           {/* OVERVIEW */}
           {tab === "overview" && (
             <div className="space-y-5">
@@ -5027,6 +5163,144 @@ export default function AdminCMSPage() {
             </div>
           )}
 
+          {/* SITE PAGES EDITOR */}
+          {tab === "pages" && canAccessTab("pages") && (
+            <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-3xl uppercase text-[#091529] leading-none">
+                    Site <span className="text-[#1246B5]">Pages &amp; Sections</span>
+                  </h2>
+                  <p className="text-xs text-[#43526B] mt-1">
+                    Edit homepage hero text, primary CTA button, footer copyright &amp; toggle live sections.
+                  </p>
+                </div>
+                <button
+                  disabled={effectiveReadOnly}
+                  onClick={() =>
+                    void optimisticSave("sitePages", pagesDraft, site.sitePages, "Site pages saved!", {
+                      clearDirtyTab: "pages",
+                    })
+                  }
+                  className="crav-sticker-sm px-5 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase disabled:opacity-50 cursor-pointer"
+                >
+                  Save Pages
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold mb-1">Hero Headline</label>
+                  <input
+                    type="text"
+                    value={pagesDraft.heroTitle}
+                    onChange={(e) => {
+                      setPagesDraft({ ...pagesDraft, heroTitle: e.target.value });
+                      markDirty("pages");
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">Footer Copyright</label>
+                  <input
+                    type="text"
+                    value={pagesDraft.footerCopyright}
+                    onChange={(e) => {
+                      setPagesDraft({ ...pagesDraft, footerCopyright: e.target.value });
+                      markDirty("pages");
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">Primary CTA Label</label>
+                  <input
+                    type="text"
+                    value={pagesDraft.heroPrimaryCta}
+                    onChange={(e) => {
+                      setPagesDraft({ ...pagesDraft, heroPrimaryCta: e.target.value });
+                      markDirty("pages");
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">Primary CTA Link</label>
+                  <input
+                    type="text"
+                    value={pagesDraft.heroPrimaryLink}
+                    onChange={(e) => {
+                      setPagesDraft({ ...pagesDraft, heroPrimaryLink: e.target.value });
+                      markDirty("pages");
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold mb-1">Hero Subheadline</label>
+                <textarea
+                  rows={2}
+                  value={pagesDraft.heroSubtitle}
+                  onChange={(e) => {
+                    setPagesDraft({ ...pagesDraft, heroSubtitle: e.target.value });
+                    markDirty("pages");
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                />
+              </div>
+
+              <div>
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#43526B] mb-2">
+                  Live Section Visibility Toggles
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {([
+                    { key: "showEvents" as const, label: "Events Section" },
+                    { key: "showTracks" as const, label: "ECS Tracks" },
+                    { key: "showTeam" as const, label: "Team Roster" },
+                    { key: "showPartners" as const, label: "Partners" },
+                    { key: "showFaqs" as const, label: "FAQs" },
+                    { key: "showTechStack" as const, label: "Tech Stack Marquee" },
+                  ]).map((item) => (
+                    <label
+                      key={item.key}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/15 text-xs font-bold cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={pagesDraft[item.key]}
+                        onChange={(e) => {
+                          setPagesDraft({ ...pagesDraft, [item.key]: e.target.checked });
+                          markDirty("pages");
+                        }}
+                      />
+                      {item.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ROLES & ACCESS CONTROL (OWNER ONLY) */}
+          {tab === "roles" && authSession?.isOwner && !previewAsUser && (
+            <RolesManager
+              adminKey={adminKey}
+              users={roleUsers}
+              activityLog={site.activityLog}
+              onUsersChange={setRoleUsers}
+              onPreviewRole={(user) => {
+                setPreviewAsUser(user);
+                setTab("overview");
+              }}
+              onCopyText={(text, label) => void copyText(text, label)}
+              onToast={(type, text) => pushToast(type, text)}
+            />
+          )}
+
           {/* BACKUP */}
           {tab === "backup" && (
             <div className="space-y-5">
@@ -5213,6 +5487,10 @@ export default function AdminCMSPage() {
               if (tab === "info")
                 void optimisticSave("siteInfo", infoDraft, site.siteInfo, "Club info saved", {
                   clearDirtyTab: "info",
+                });
+              if (tab === "pages")
+                void optimisticSave("sitePages", pagesDraft, site.sitePages, "Site pages saved", {
+                  clearDirtyTab: "pages",
                 });
               if (tab === "banner") {
                 void optimisticSave(

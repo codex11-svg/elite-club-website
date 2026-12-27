@@ -26,6 +26,20 @@ export interface SiteInfo {
   tagline: string;
 }
 
+export interface SitePagesConfig {
+  heroTitle: string;
+  heroSubtitle: string;
+  heroPrimaryCta: string;
+  heroPrimaryLink: string;
+  footerCopyright: string;
+  showEvents: boolean;
+  showTracks: boolean;
+  showTeam: boolean;
+  showPartners: boolean;
+  showFaqs: boolean;
+  showTechStack: boolean;
+}
+
 export interface AnnouncementBanner {
   enabled: boolean;
   text: string;
@@ -48,6 +62,8 @@ export interface ActivityEntry {
   action: string;
   section: string;
   at: string;
+  actorName?: string;
+  actorRole?: string;
 }
 
 export const defaultSiteInfo: SiteInfo = {
@@ -57,6 +73,20 @@ export const defaultSiteInfo: SiteInfo = {
   phone: "+91 91371 23439",
   email: "aiktc.newpanvel@aiktc.ac.in",
   tagline: "Department of Electronics & Computer Science Engineering at Anjuman-I-Islam Kalsekar Technical Campus (AIKTC), New Panvel. Building bold hardware & software since 2024.",
+};
+
+export const defaultSitePages: SitePagesConfig = {
+  heroTitle: "Build Bold. Think Elite.",
+  heroSubtitle: "The official technical club of the Department of Electronics & Computer Science Engineering at AIKTC, New Panvel.",
+  heroPrimaryCta: "Explore Events",
+  heroPrimaryLink: "/events",
+  footerCopyright: "© 2027 The Elite Club — Dept. of ECS, AIKTC.",
+  showEvents: true,
+  showTracks: true,
+  showTeam: true,
+  showPartners: true,
+  showFaqs: true,
+  showTechStack: true,
 };
 
 export const defaultAnnouncement: AnnouncementBanner = {
@@ -84,6 +114,7 @@ type ContentShape = {
   features: FeatureItem[];
   techStack: string[];
   siteInfo: SiteInfo;
+  sitePages: SitePagesConfig;
   announcement: AnnouncementBanner;
   maintenance: MaintenanceConfig;
   activityLog: ActivityEntry[];
@@ -103,6 +134,7 @@ const DEFAULT_STATE: ContentShape = {
   features: defaultFeatures,
   techStack: defaultTechStack,
   siteInfo: defaultSiteInfo,
+  sitePages: defaultSitePages,
   announcement: defaultAnnouncement,
   maintenance: defaultMaintenance,
   activityLog: [],
@@ -164,6 +196,10 @@ async function fetchMergedContent(): Promise<ContentShape | null> {
         content?.siteInfo && typeof content.siteInfo === "object"
           ? { ...defaultSiteInfo, ...content.siteInfo }
           : defaultSiteInfo,
+      sitePages:
+        content?.sitePages && typeof content.sitePages === "object"
+          ? { ...defaultSitePages, ...content.sitePages }
+          : defaultSitePages,
       announcement:
         content?.announcement && typeof content.announcement === "object"
           ? { ...defaultAnnouncement, ...content.announcement }
@@ -198,6 +234,10 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
         content?.siteInfo && typeof content.siteInfo === "object"
           ? { ...defaultSiteInfo, ...(content.siteInfo as Partial<SiteInfo>) }
           : prev.siteInfo,
+      sitePages:
+        content?.sitePages && typeof content.sitePages === "object"
+          ? { ...defaultSitePages, ...(content.sitePages as Partial<SitePagesConfig>) }
+          : prev.sitePages,
       announcement:
         content?.announcement && typeof content.announcement === "object"
           ? { ...defaultAnnouncement, ...(content.announcement as Partial<AnnouncementBanner>) }
