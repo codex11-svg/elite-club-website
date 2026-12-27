@@ -58,6 +58,7 @@ import {
   FaBroom,
 } from "react-icons/fa";
 import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
+import CommandHub2027, { computeReadinessScore } from "./CommandHub2027";
 import {
   useSiteContent,
   type FeatureItem,
@@ -68,6 +69,7 @@ import {
 
 type SectionTab =
   | "overview"
+  | "hub2027"
   | "events"
   | "team"
   | "media"
@@ -344,6 +346,10 @@ export default function AdminCMSPage() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [tab, setTab] = useState<SectionTab>("overview");
   const [sidebarCompact, setSidebarCompact] = useState(false);
+  const [darkAdmin, setDarkAdmin] = useState(false);
+  const [pinnedEventIds, setPinnedEventIds] = useState<number[]>([]);
+  const [teamYearFilter, setTeamYearFilter] = useState<string>("All");
+  const [partnerSearch, setPartnerSearch] = useState("");
   const [syncState, setSyncState] = useState<"idle" | "syncing" | "error">("idle");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [nowMs, setNowMs] = useState<number | null>(null);
@@ -502,6 +508,9 @@ export default function AdminCMSPage() {
       try {
         const note = localStorage.getItem("elite_admin_scratchpad");
         if (note) setScratchpad(note);
+        if (localStorage.getItem("elite_admin_dark") === "1") setDarkAdmin(true);
+        const pins = localStorage.getItem("elite_pinned_events");
+        if (pins) setPinnedEventIds(JSON.parse(pins) as number[]);
       } catch {
         // ignore
       }
@@ -900,7 +909,9 @@ export default function AdminCMSPage() {
       return matchFilter && matchType && matchQuery;
     });
 
-    if (eventSort === "custom") return filtered;
+    const sortPinned = (arr: Event[]) =>
+      [...arr].sort((a, b) => Number(pinnedEventIds.includes(b.id)) - Number(pinnedEventIds.includes(a.id)));
+    if (eventSort === "custom") return sortPinned(filtered);
     const copy = [...filtered];
     if (eventSort === "date_desc") copy.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
     if (eventSort === "date_asc") copy.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
@@ -908,7 +919,7 @@ export default function AdminCMSPage() {
       copy.sort((a, b) => (b.registered || 0) - (a.registered || 0));
     if (eventSort === "title_asc") copy.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
     return copy;
-  }, [eventsDraft, eventFilter, eventTypeFilter, eventSearch, eventSort]);
+  }, [eventsDraft, eventFilter, eventTypeFilter, eventSearch, eventSort, pinnedEventIds]);
 
   const visibleTeam = useMemo(() => {
     const filtered = (Array.isArray(teamDraft) ? teamDraft : []).filter((m) => {
@@ -925,7 +936,8 @@ export default function AdminCMSPage() {
         !q ||
         (m.name || "").toLowerCase().includes(q) ||
         (m.role || "").toLowerCase().includes(q);
-      return matchGen && matchQuery;
+      const matchYear = teamYearFilter === "All" || (m.year || "") === teamYearFilter;
+      return matchGen && matchQuery && matchYear;
     });
 
     if (teamSort === "custom") return filtered;
@@ -935,7 +947,7 @@ export default function AdminCMSPage() {
     if (teamSort === "gen_desc") copy.sort((a, b) => (b.generation || 0) - (a.generation || 0));
     if (teamSort === "year_asc") copy.sort((a, b) => (a.year || "").localeCompare(b.year || ""));
     return copy;
-  }, [teamDraft, teamGenFilter, teamSearch, teamSort]);
+  }, [teamDraft, teamGenFilter, teamSearch, teamSort, teamYearFilter]);
 
   const activeFolderMedia = useMemo(() => {
     const listItems = allMedia[mediaFolder].filter((item) => {
@@ -1431,6 +1443,7 @@ export default function AdminCMSPage() {
     dirty?: boolean;
   }[] = [
     { id: "overview", label: "Overview", icon: FaThLarge },
+    { id: "hub2027", label: "2027 Hub", count: computeReadinessScore({ events: eventsDraft, teamMembers: teamDraft, faqs: faqsDraft, sponsors: sponsorsDraft, siteInfo: infoDraft }), icon: FaRocket },
     { id: "events", label: "Events", count: eventsDraft.length, icon: FaCalendarAlt },
     { id: "team", label: "Team", count: teamDraft.length, icon: FaUsers },
     { id: "media", label: "Media", count: totalMediaCount, icon: FaImage },
@@ -1447,9 +1460,11 @@ export default function AdminCMSPage() {
     return !q || f.question.toLowerCase().includes(q) || f.answer.toLowerCase().includes(q);
   });
 
-  const filteredPartners = sponsorsDraft.filter(
-    (s) => partnerTierFilter === "All" || s.tier === partnerTierFilter
-  );
+  const filteredPartners = sponsorsDraft.filter((s) => {
+    const matchTier = partnerTierFilter === "All" || s.tier === partnerTierFilter;
+    const q = partnerSearch.trim().toLowerCase();
+    return matchTier && (!q || (s.name || "").toLowerCase().includes(q));
+  });
 
   const filteredLog = site.activityLog.filter((entry) => {
     const q = logSearch.trim().toLowerCase();
@@ -1492,7 +1507,7 @@ export default function AdminCMSPage() {
     mediaSort !== "newest";
 
   return (
-    <main className="min-h-screen bg-[#F4F7FC] crav-grain pt-24 pb-28 px-4">
+    <main className={`min-h-screen crav-grain pt-24 pb-28 px-4 transition-colors ${darkAdmin ? "bg-[#091529]/95" : "bg-[#F4F7FC]"}`}>
       <div className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-6 items-start">
         {/* Sidebar */}
         <aside
@@ -1542,6 +1557,17 @@ export default function AdminCMSPage() {
                     className="px-2 py-1 rounded-lg border-2 border-[#091529]/20 bg-[#F4F7FC] text-[10px] font-extrabold text-[#091529] hover:border-[#1246B5] cursor-pointer"
                   >
                     ?
+                  </button>
+                  <button
+                    onClick={() => {
+                      const next = !darkAdmin;
+                      setDarkAdmin(next);
+                      try { localStorage.setItem("elite_admin_dark", next ? "1" : "0"); } catch {}
+                    }}
+                    title="Toggle dark canvas"
+                    className="px-2 py-1 rounded-lg border-2 border-[#091529]/20 bg-[#F4F7FC] text-[10px] font-extrabold text-[#091529] hover:border-[#1246B5] cursor-pointer"
+                  >
+                    {darkAdmin ? "☀" : "☾"}
                   </button>
                 </>
               )}
@@ -1871,6 +1897,37 @@ export default function AdminCMSPage() {
                 />
               </div>
             </div>
+          )}
+
+          {/* 2027 COMMAND HUB */}
+          {tab === "hub2027" && (
+            <CommandHub2027
+              events={eventsDraft}
+              teamMembers={teamDraft}
+              faqs={faqsDraft}
+              sponsors={sponsorsDraft}
+              features={featuresDraft}
+              techStack={stackDraft}
+              siteInfo={infoDraft}
+              announcement={bannerDraft}
+              mediaCount={totalMediaCount}
+              scratchpad={scratchpad}
+              onCreateEventFromTemplate={(ev) => {
+                setTab("events");
+                setEditingEvent(ev);
+              }}
+              onCopyText={(text, label) => void copyText(text, label)}
+              onUpdateEventRegistered={(eventId, nextRegistered) => {
+                const prev = eventsDraft;
+                const next = eventsDraft.map((e) =>
+                  e.id === eventId ? { ...e, registered: nextRegistered } : e
+                );
+                void optimisticSave("events", next, prev, "Synced check-in count", {
+                  applyLocal: setEventsDraft,
+                  allowUndo: true,
+                });
+              }}
+            />
           )}
 
           {/* EVENTS */}
@@ -2310,6 +2367,28 @@ export default function AdminCMSPage() {
                     >
                       Delete
                     </button>
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        const nextType = e.target.value;
+                        if (!nextType) return;
+                        const prev = eventsDraft;
+                        const next = eventsDraft.map((ev) =>
+                          selectedEventIds.includes(ev.id) ? { ...ev, type: nextType } : ev
+                        );
+                        setSelectedEventIds([]);
+                        void optimisticSave("events", next, prev, `Set ${selectedEventIds.length} events to ${nextType}`, {
+                          applyLocal: setEventsDraft,
+                          allowUndo: true,
+                        });
+                      }}
+                      className="px-2 py-1 rounded-lg bg-white/15 text-white text-xs cursor-pointer"
+                    >
+                      <option value="" className="text-[#091529]">Set type...</option>
+                      {EVENT_TYPES.map((t) => (
+                        <option key={t} value={t} className="text-[#091529]">{t}</option>
+                      ))}
+                    </select>
                     <button
                       onClick={() => setSelectedEventIds([])}
                       className="px-2 text-white/70 cursor-pointer"
@@ -2493,6 +2572,17 @@ export default function AdminCMSPage() {
                               {ev.registered}/{ev.spots ?? ev.capacity ?? 60}
                             </td>
                             <td className="p-3 text-right whitespace-nowrap space-x-1.5">
+                              {ev.registrationLink && ev.registrationLink !== "#" && (
+                                <a
+                                  href={ev.registrationLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2 py-1 rounded border border-[#1246B5]/40 text-[#1246B5] font-bold inline-block"
+                                  title="Open registration form"
+                                >
+                                  Link
+                                </a>
+                              )}
                               <button
                                 onClick={() => setEditingEvent({ ...ev })}
                                 className="px-2 py-1 rounded border border-[#091529]/25 font-bold cursor-pointer"
@@ -2632,6 +2722,34 @@ export default function AdminCMSPage() {
                               <span className="text-[11px] font-semibold text-[#43526B]">
                                 {ev.type}
                               </span>
+                              <span
+                                className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
+                                  pct >= 100
+                                    ? "bg-red-100 text-red-700"
+                                    : pct < 30 && !ev.isPast
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-[#E0F5F9] text-[#0E7C94]"
+                                }`}
+                              >
+                                {pct >= 100 ? "FULL" : pct < 30 && !ev.isPast ? "LOW" : "OPEN"}
+                              </span>
+                              <button
+                                onClick={() => {
+                                  const next = pinnedEventIds.includes(ev.id)
+                                    ? pinnedEventIds.filter((id) => id !== ev.id)
+                                    : [ev.id, ...pinnedEventIds];
+                                  setPinnedEventIds(next);
+                                  try { localStorage.setItem("elite_pinned_events", JSON.stringify(next)); } catch {}
+                                }}
+                                title={pinnedEventIds.includes(ev.id) ? "Unpin event" : "Pin event to top"}
+                                className="cursor-pointer"
+                              >
+                                {pinnedEventIds.includes(ev.id) ? (
+                                  <FaStar className="w-3 h-3 text-[#F2A900]" />
+                                ) : (
+                                  <FaRegStar className="w-3 h-3 text-[#43526B]/40 hover:text-[#F2A900]" />
+                                )}
+                              </button>
                             </div>
                             <p className="text-xs text-[#43526B] mt-1">
                               {ev.date} · {ev.time} · {ev.venue || ev.location}
@@ -3219,6 +3337,18 @@ export default function AdminCMSPage() {
                     </button>
                     <button
                       onClick={() => {
+                        const rows = teamDraft
+                          .filter((m) => selectedTeamIds.includes(m.id))
+                          .map((m) => [m.name, m.role, `Gen-${m.generation}`, m.year].map(toCsvCell).join(","));
+                        downloadFile("selected-team.csv", ["Name,Role,Gen,Year", ...rows].join("\n"), "text/csv");
+                        pushToast("ok", `Exported ${rows.length} selected members`);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#0E7C94] text-white cursor-pointer"
+                    >
+                      CSV
+                    </button>
+                    <button
+                      onClick={() => {
                         const prev = teamDraft;
                         const next = teamDraft.filter((m) => !selectedTeamIds.includes(m.id));
                         setSelectedTeamIds([]);
@@ -3267,6 +3397,16 @@ export default function AdminCMSPage() {
                         className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-sm"
                       />
                     </div>
+                    <select
+                      value={teamYearFilter}
+                      onChange={(e) => setTeamYearFilter(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-bold"
+                    >
+                      <option value="All">All years</option>
+                      {Array.from(new Set(teamDraft.map((m) => m.year).filter(Boolean))).map((yr) => (
+                        <option key={yr} value={yr}>{yr}</option>
+                      ))}
+                    </select>
                     <select
                       value={teamSort}
                       onChange={(e) => setTeamSort(e.target.value as TeamSort)}
@@ -3550,6 +3690,15 @@ export default function AdminCMSPage() {
                             </button>
                             <button
                               onClick={() =>
+                                void copyText(`${m.name} — ${m.role} (${m.year}, Gen-${m.generation}). ${m.bio || ""}`, "Member intro copied!")
+                              }
+                              title="Copy member intro"
+                              className="p-1.5 rounded-lg bg-white border border-[#091529]/25 cursor-pointer"
+                            >
+                              <FaCopy className="w-2.5 h-2.5" />
+                            </button>
+                            <button
+                              onClick={() =>
                                 setEditingMember({
                                   ...m,
                                   id: Date.now(),
@@ -3632,6 +3781,12 @@ export default function AdminCMSPage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <div className="w-24 h-2 rounded-full bg-[#E4ECFA] overflow-hidden border border-[#091529]/20" title="Storage usage (team vs events)">
+                    <div
+                      className="h-full bg-[#1246B5]"
+                      style={{ width: `${eventsBytes + teamBytes > 0 ? (teamBytes / (eventsBytes + teamBytes)) * 100 : 50}%` }}
+                    />
+                  </div>
                   {(["team", "events"] as MediaFolder[]).map((folder) => (
                     <button
                       key={folder}
@@ -3648,6 +3803,18 @@ export default function AdminCMSPage() {
                       {folder}/ ({allMedia[folder].length})
                     </button>
                   ))}
+                  {unusedMediaStats.count > 0 && (
+                    <button
+                      onClick={() => {
+                        const unused = allMedia[mediaFolder].filter((i) => (usageMap.get(i.url) || []).length === 0);
+                        if (!window.confirm(`Delete ${unused.length} unused files in ${mediaFolder}/?`)) return;
+                        void deleteBlobOptimistic(unused, mediaFolder);
+                      }}
+                      className="px-3 py-1.5 rounded-full bg-red-50 border-2 border-red-300 text-red-700 text-xs font-bold cursor-pointer"
+                    >
+                      Clean {unusedMediaStats.count} unused
+                    </button>
+                  )}
                   <button
                     onClick={() => void loadAllMedia(adminKey)}
                     className="p-2 rounded-full border-2 border-[#091529]/25 hover:bg-[#E4ECFA] cursor-pointer"
@@ -3954,6 +4121,12 @@ export default function AdminCMSPage() {
                       </span>
                     )}
                     <button
+                      onClick={() => void copyText(bannerDraft.text || "", "Banner text copied!")}
+                      className="px-3 py-2 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer"
+                    >
+                      Copy text
+                    </button>
+                    <button
                       onClick={() =>
                         void optimisticSave(
                           "announcement",
@@ -4237,6 +4410,16 @@ export default function AdminCMSPage() {
                     Copy MD
                   </button>
                   <button
+                    onClick={() => {
+                      setFaqsDraft([...faqsDraft].sort((a, b) => (a.question || "").localeCompare(b.question || "")));
+                      markDirty("faqs");
+                      pushToast("info", "FAQs sorted A–Z");
+                    }}
+                    className="px-3 py-2 rounded-full border-2 border-[#091529]/25 text-xs font-bold cursor-pointer"
+                  >
+                    Sort A–Z
+                  </button>
+                  <button
                     onClick={() => setFaqsCollapsed((c) => !c)}
                     className="px-3 py-2 rounded-full border-2 border-[#091529]/25 text-xs font-bold cursor-pointer"
                   >
@@ -4402,7 +4585,14 @@ export default function AdminCMSPage() {
                   </button>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={partnerSearch}
+                  onChange={(e) => setPartnerSearch(e.target.value)}
+                  placeholder="Search partners..."
+                  className="px-3 py-1 rounded-full bg-[#F4F7FC] border border-[#091529]/25 text-xs"
+                />
                 {(["All", ...PARTNER_TIERS] as const).map((tier) => (
                   <button
                     key={tier}
@@ -4473,6 +4663,27 @@ export default function AdminCMSPage() {
                           className="p-1.5 rounded-lg bg-white border border-[#091529]/20 disabled:opacity-30 cursor-pointer"
                         >
                           <FaArrowDown className="w-2.5 h-2.5" />
+                        </button>
+                        {p.website && (
+                          <a
+                            href={p.website}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="p-1.5 rounded-lg bg-white border border-[#091529]/20 text-[#1246B5]"
+                            title="Open partner site"
+                          >
+                            <FaExternalLinkAlt className="w-2.5 h-2.5" />
+                          </a>
+                        )}
+                        <button
+                          onClick={() => {
+                            setSponsorsDraft([...sponsorsDraft, { ...p, id: Date.now(), name: `${p.name} (Copy)` }]);
+                            markDirty("partners");
+                          }}
+                          className="p-1.5 rounded-lg bg-white border border-[#091529]/20 cursor-pointer"
+                          title="Duplicate partner"
+                        >
+                          <FaClone className="w-2.5 h-2.5" />
                         </button>
                         <button
                           onClick={() => {
@@ -4722,6 +4933,12 @@ export default function AdminCMSPage() {
                     <FaCopy className="w-3 h-3" /> Copy card
                   </button>
                   <button
+                    onClick={() => void copyText(infoDraft.address || "", "Address copied for Maps!")}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer"
+                  >
+                    Copy Address
+                  </button>
+                  <button
                     onClick={() =>
                       void optimisticSave("siteInfo", infoDraft, site.siteInfo, "Club info saved", {
                         clearDirtyTab: "info",
@@ -4771,7 +4988,7 @@ export default function AdminCMSPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">Email</label>
+                  <label className="block text-xs font-bold mb-1">Email {infoDraft.email?.includes("@") ? <span className="text-[#0E7C94]">✓</span> : <span className="text-red-600">(!)</span>}</label>
                   <input
                     type="email"
                     value={infoDraft.email}
@@ -4822,6 +5039,29 @@ export default function AdminCMSPage() {
                       className="crav-sticker-sm w-full py-2.5 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer flex items-center justify-center gap-2"
                     >
                       <FaDownload /> Download Full JSON Backup
+                    </button>
+                    <button
+                      onClick={() => {
+                        const diag = {
+                          exportedAt: new Date().toISOString(),
+                          cms: { events: eventsDraft, teamMembers: teamDraft, faqs: faqsDraft, sponsors: sponsorsDraft, features: featuresDraft, techStack: stackDraft, siteInfo: infoDraft, announcement: bannerDraft, maintenance: maintenanceDraft },
+                          hub2027: {
+                            scratchpad,
+                            pinnedEventIds,
+                            kpis: localStorage.getItem("elite_2027_kpis"),
+                            checklist: localStorage.getItem("elite_2027_checklist"),
+                            budget: localStorage.getItem("elite_2027_budget"),
+                            checkins: localStorage.getItem("elite_2027_checkins"),
+                            agenda: localStorage.getItem("elite_2027_agenda"),
+                            bookmarks: localStorage.getItem("elite_2027_bookmarks"),
+                          },
+                        };
+                        downloadFile(`elite-full-diagnostic-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(diag, null, 2), "application/json");
+                        pushToast("ok", "Full Diagnostic JSON exported!");
+                      }}
+                      className="w-full py-2.5 rounded-full border-2 border-[#091529] bg-[#F2A900] text-[#091529] text-xs font-extrabold uppercase cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <FaDatabase /> Export Full 2027 Diagnostic
                     </button>
                     <button
                       onClick={handleExportTeamCsv}
