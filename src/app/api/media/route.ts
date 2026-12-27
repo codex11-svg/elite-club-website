@@ -5,6 +5,8 @@ import {
   hasBlobConfig,
   readContentForAuth,
 } from "@/lib/serverAuth";
+import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
+import { logJson, makeRequestId } from "@/lib/logger";
 
 const ALLOWED_CATEGORIES = new Set(["events", "team", "faculty", "showcase"]);
 const ALLOWED_MIME_TYPES = new Set([
@@ -58,6 +60,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Invalid category." }, { status: 400 });
   }
 
+  const requestId = makeRequestId(req.headers.get("x-request-id"));
+  const rawLimit = Number(req.nextUrl.searchParams.get("limit") || "50");
+  const rawOffset = Number(req.nextUrl.searchParams.get("offset") || "0");
+  const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.trunc(rawLimit))) : 50;
+  const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.trunc(rawOffset)) : 0;
+
   try {
     const { blobs } = await list({ prefix: `${category}/` });
     const sorted = blobs
@@ -69,14 +77,34 @@ export async function GET(req: NextRequest) {
       }))
       .sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
 
-    return NextResponse.json({ blobs: sorted });
+    const page = sorted.slice(offset, offset + limit);
+    return NextResponse.json({
+      blobs: page,
+      pagination: {
+        total: sorted.length,
+        limit,
+        offset,
+        hasMore: offset + limit < sorted.length,
+      },
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to list images.";
+    logJson("error", "media_list_failed", { category, message }, requestId);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
+  const requestId = makeRequestId(req.headers.get("x-request-id"));
+  const ip = getClientIp(req.headers);
+  const rl = checkRateLimit(`media:post:${ip}`, 40, 60_000);
+  if (!rl.ok) {
+    logJson("warn", "rate_limit_exceeded", { route: "/api/media", method: "POST" }, requestId);
+    return NextResponse.json(
+      { error: "Too many uploads. Please wait a minute and try again." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
   const currentContent = await readContentForAuth();
   const auth = authorizeAdminRequest(req, currentContent);
   if (!auth.ok) {
@@ -144,11 +172,13 @@ export async function POST(req: NextRequest) {
       addRandomSuffix: false,
     });
 
+    logJson("info", "media_uploaded", { category, mimeType: file.type, sizeBytes: file.size }, requestId);
     return NextResponse.json({
       url: blob.url,
       pathname: blob.pathname,
       category,
       size: file.size,
+      contentType: file.type,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Upload failed.";

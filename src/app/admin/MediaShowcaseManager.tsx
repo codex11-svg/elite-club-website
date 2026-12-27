@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
   FaPlus,
   FaTrash,
@@ -17,8 +17,12 @@ import {
   FaArrowDown,
   FaExternalLinkAlt,
   FaPhotoVideo,
+  FaCompressArrowsAlt,
+  FaCheckCircle,
+  FaExclamationCircle,
 } from "react-icons/fa";
 import type { MediaPost } from "@/types";
+import { compressImageToWebp, formatBytes } from "@/lib/imageToWebp";
 
 interface MediaShowcaseManagerProps {
   adminKey: string;
@@ -29,12 +33,29 @@ interface MediaShowcaseManagerProps {
   onToast: (type: "ok" | "err" | "info", text: string) => void;
 }
 
+interface UploadQueueItem {
+  id: string;
+  name: string;
+  status: "compressing" | "uploading" | "done" | "error";
+  originalSize: number;
+  compressedSize?: number;
+  savedPercent?: number;
+  converted?: boolean;
+  error?: string;
+}
+
 const CATEGORIES: MediaPost["category"][] = [
   "Events",
   "Celebrations",
   "Workshops",
   "Campus",
 ];
+
+const QUALITY_PRESETS = [
+  { label: "Balanced (86% · recommended)", value: 0.86 },
+  { label: "Max Quality (94%)", value: 0.94 },
+  { label: "Compact (76%)", value: 0.76 },
+] as const;
 
 const emptyPost = (): MediaPost => ({
   id: Date.now() + Math.floor(Math.random() * 10000),
@@ -56,14 +77,24 @@ export default function MediaShowcaseManager({
   onToast,
 }: MediaShowcaseManagerProps) {
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [catFilter, setCatFilter] = useState<"All" | MediaPost["category"]>("All");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [editing, setEditing] = useState<MediaPost | null>(null);
   const [isNew, setIsNew] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [uploadCat, setUploadCat] = useState<MediaPost["category"]>("Events");
+  const [webpQuality, setWebpQuality] = useState<number>(0.86);
+  const [queue, setQueue] = useState<UploadQueueItem[]>([]);
   const multiInputRef = useRef<HTMLInputElement | null>(null);
   const singleInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Debounce search input (300 ms) so large galleries filter smoothly
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim().toLowerCase()), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   const authHeaders: Record<string, string> = {
     "x-admin-key": adminKey,
@@ -72,13 +103,12 @@ export default function MediaShowcaseManager({
 
   const filtered = posts.filter((p) => {
     if (catFilter !== "All" && p.category !== catFilter) return false;
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
+    if (!debouncedSearch) return true;
     return (
-      p.title.toLowerCase().includes(q) ||
-      p.caption.toLowerCase().includes(q) ||
-      p.category.toLowerCase().includes(q) ||
-      p.date.toLowerCase().includes(q)
+      p.title.toLowerCase().includes(debouncedSearch) ||
+      p.caption.toLowerCase().includes(debouncedSearch) ||
+      p.category.toLowerCase().includes(debouncedSearch) ||
+      p.date.toLowerCase().includes(debouncedSearch)
     );
   });
 
@@ -98,46 +128,97 @@ export default function MediaShowcaseManager({
     return json.url || json.blob?.url || null;
   };
 
-  const handleBulkUpload = async (files: FileList) => {
-    if (readOnly || files.length === 0) return;
+  const updateQueueItem = (id: string, patch: Partial<UploadQueueItem>) => {
+    setQueue((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  };
+
+  const handleBulkUpload = async (fileInput: FileList | File[]) => {
+    const files = Array.from(fileInput).filter((f) => f.type.startsWith("image/"));
+    if (readOnly || files.length === 0) {
+      if (!readOnly && Array.from(fileInput).length > 0) {
+        onToast("err", "Only image files (JPG, PNG, WebP, GIF) can be uploaded.");
+      }
+      return;
+    }
+
     setUploading(true);
+    const initialQueue: UploadQueueItem[] = files.map((file, idx) => ({
+      id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      name: file.name,
+      status: "compressing",
+      originalSize: file.size,
+    }));
+    setQueue(initialQueue);
+
     const added: MediaPost[] = [];
     let failed = 0;
+    let totalOrig = 0;
+    let totalComp = 0;
+
     try {
-      for (const file of Array.from(files)) {
-        if (!file.type.startsWith("image/")) {
-          failed += 1;
-          continue;
-        }
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const qItem = initialQueue[i];
         try {
-          const url = await uploadSingleFile(file);
-          if (url) {
-            const cleanTitle = file.name
-              .replace(/\.[^.]+$/, "")
-              .replace(/[-_]+/g, " ")
-              .trim();
-            added.push({
-              id: Date.now() + Math.floor(Math.random() * 10000),
-              title: cleanTitle || "Club Moment",
-              category: uploadCat,
-              date: new Date().toISOString().slice(0, 10),
-              caption: "",
-              image: url,
-              featured: false,
-              isHidden: false,
-            });
-          } else {
-            failed += 1;
+          // Step 1: Compress to WebP in-browser preserving sharp visual quality
+          updateQueueItem(qItem.id, { status: "compressing" });
+          const compressed = await compressImageToWebp(file, {
+            quality: webpQuality,
+            maxDimension: 1920,
+          });
+          totalOrig += compressed.originalSize;
+          totalComp += compressed.compressedSize;
+
+          // Step 2: Upload WebP (or original if smaller/GIF) to Vercel Blob
+          updateQueueItem(qItem.id, {
+            status: "uploading",
+            compressedSize: compressed.compressedSize,
+            savedPercent: compressed.savedPercent,
+            converted: compressed.converted,
+          });
+
+          const url = await uploadSingleFile(compressed.file);
+          if (!url) {
+            throw new Error("No URL returned");
           }
-        } catch {
+
+          const cleanTitle = file.name
+            .replace(/\.[^.]+$/, "")
+            .replace(/[-_]+/g, " ")
+            .trim();
+
+          added.push({
+            id: Date.now() + Math.floor(Math.random() * 10000) + i,
+            title: cleanTitle || "Club Moment",
+            category: uploadCat,
+            date: new Date().toISOString().slice(0, 10),
+            caption: "",
+            image: url,
+            featured: false,
+            isHidden: false,
+          });
+
+          updateQueueItem(qItem.id, { status: "done" });
+        } catch (err) {
           failed += 1;
+          updateQueueItem(qItem.id, {
+            status: "error",
+            error: err instanceof Error ? err.message : "Upload failed",
+          });
         }
       }
+
       if (added.length > 0) {
+        const savedPct =
+          totalOrig > 0 ? Math.max(0, Math.round(((totalOrig - totalComp) / totalOrig) * 100)) : 0;
+        const savingsSuffix =
+          totalComp < totalOrig
+            ? ` · ${formatBytes(totalOrig)} → ${formatBytes(totalComp)} WebP (-${savedPct}%)`
+            : "";
         onSave(
           [...added, ...posts],
           posts,
-          `Uploaded ${added.length} photo${added.length === 1 ? "" : "s"} to ${uploadCat}`,
+          `Uploaded ${added.length} photo${added.length === 1 ? "" : "s"} to ${uploadCat}${savingsSuffix}`,
           true
         );
       }
@@ -158,10 +239,17 @@ export default function MediaShowcaseManager({
     }
     setUploading(true);
     try {
-      const url = await uploadSingleFile(file);
+      const compressed = await compressImageToWebp(file, {
+        quality: webpQuality,
+        maxDimension: 1920,
+      });
+      const url = await uploadSingleFile(compressed.file);
       if (url) {
         setEditing((prev) => (prev ? { ...prev, image: url } : prev));
-        onToast("ok", "Photo uploaded! Click Save to publish.");
+        const msg = compressed.converted
+          ? `Compressed to WebP (${formatBytes(compressed.originalSize)} → ${formatBytes(compressed.compressedSize)}, -${compressed.savedPercent}%)! Click Save to publish.`
+          : "Photo uploaded! Click Save to publish.";
+        onToast("ok", msg);
       }
     } catch (e) {
       onToast("err", e instanceof Error ? e.message : "Upload failed.");
@@ -254,6 +342,23 @@ export default function MediaShowcaseManager({
     );
   };
 
+  const selectAllFiltered = () => {
+    const allFilteredIds = filtered.map((p) => p.id);
+    const allSelected = allFilteredIds.length > 0 && allFilteredIds.every((id) => selectedIds.includes(id));
+    if (allSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !allFilteredIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...allFilteredIds])));
+    }
+  };
+
+  const totalQueueOrig = queue.reduce((a, b) => a + b.originalSize, 0);
+  const totalQueueComp = queue.reduce((a, b) => a + (b.compressedSize ?? b.originalSize), 0);
+  const totalQueueSaved =
+    totalQueueOrig > 0
+      ? Math.max(0, Math.round(((totalQueueOrig - totalQueueComp) / totalQueueOrig) * 100))
+      : 0;
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -267,7 +372,8 @@ export default function MediaShowcaseManager({
               Media Tab Showcase
             </h2>
             <p className="text-xs sm:text-sm text-[#43526B] mt-0.5">
-              Upload photos of events, celebrations, workshops, and campus life shown on the public{" "}
+              Select multiple photos at once — every image is auto-compressed to sharp{" "}
+              <span className="font-extrabold text-[#1246B5]">WebP</span> before uploading to{" "}
               <a
                 href="/media"
                 target="_blank"
@@ -275,8 +381,8 @@ export default function MediaShowcaseManager({
                 className="text-[#1246B5] font-bold hover:underline inline-flex items-center gap-1"
               >
                 /media <FaExternalLinkAlt className="w-2.5 h-2.5" />
-              </a>{" "}
-              tab.
+              </a>
+              .
             </p>
           </div>
         </div>
@@ -286,7 +392,8 @@ export default function MediaShowcaseManager({
             <select
               value={uploadCat}
               onChange={(e) => setUploadCat(e.target.value as MediaPost["category"])}
-              className="px-2.5 py-2 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-xs font-extrabold text-[#091529]"
+              aria-label="Upload category"
+              className="px-2.5 py-2 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-xs font-extrabold text-[#091529] min-h-[40px]"
             >
               {CATEGORIES.map((c) => (
                 <option key={c} value={c}>
@@ -295,25 +402,18 @@ export default function MediaShowcaseManager({
               ))}
             </select>
 
-            <input
-              ref={multiInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files) void handleBulkUpload(e.target.files);
-              }}
-            />
-            <button
-              type="button"
-              disabled={uploading}
-              onClick={() => multiInputRef.current?.click()}
-              className="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-[#F2A900] text-[#091529] border-2 border-[#091529] shadow-[2px_2px_0px_0px_#091529] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            <select
+              value={webpQuality}
+              onChange={(e) => setWebpQuality(Number(e.target.value))}
+              aria-label="WebP compression quality"
+              className="px-2.5 py-2 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-xs font-extrabold text-[#091529] min-h-[40px]"
             >
-              <FaUpload className="w-3 h-3" />
-              {uploading ? "Uploading..." : "Quick Upload Photos"}
-            </button>
+              {QUALITY_PRESETS.map((q) => (
+                <option key={q.value} value={q.value}>
+                  {q.label}
+                </option>
+              ))}
+            </select>
 
             <button
               type="button"
@@ -321,17 +421,140 @@ export default function MediaShowcaseManager({
                 setIsNew(true);
                 setEditing(emptyPost());
               }}
-              className="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-[#1246B5] text-[#F4F7FC] border-2 border-[#091529] shadow-[2px_2px_0px_0px_#091529] inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-[#1246B5] text-[#F4F7FC] border-2 border-[#091529] shadow-[2px_2px_0px_0px_#091529] inline-flex items-center gap-1.5 cursor-pointer min-h-[40px]"
             >
-              <FaPlus className="w-3 h-3" /> Add by URL / Details
+              <FaPlus className="w-3 h-3" /> Add by URL
             </button>
           </div>
         )}
       </div>
 
+      {/* Multi-photo Drag & Drop Zone with Auto-WebP Compression */}
+      {!readOnly && (
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            if (e.dataTransfer.files?.length) {
+              void handleBulkUpload(e.dataTransfer.files);
+            }
+          }}
+          className={`rounded-2xl border-2 border-dashed p-5 sm:p-6 transition-all text-center ${
+            isDragging
+              ? "border-[#1246B5] bg-[#E4ECFA] scale-[1.01]"
+              : "border-[#091529]/40 bg-white hover:border-[#1246B5]"
+          }`}
+        >
+          <input
+            ref={multiInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.length) void handleBulkUpload(e.target.files);
+            }}
+          />
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-[#F2A900] border-2 border-[#091529] shadow-[2px_2px_0px_0px_#091529] flex items-center justify-center text-[#091529] shrink-0">
+              <FaCompressArrowsAlt className="w-5 h-5" />
+            </div>
+            <div className="text-center sm:text-left">
+              <p className="font-display text-base sm:text-lg font-black text-[#091529]">
+                Drag & drop multiple photos here
+              </p>
+              <p className="text-xs text-[#43526B] mt-0.5">
+                Auto-converts JPG & PNG to sharp <strong>WebP</strong> (max 1920px, {Math.round(webpQuality * 100)}% quality) · Animated GIFs kept untouched.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => multiInputRef.current?.click()}
+              className="px-4 py-2.5 rounded-xl text-xs font-extrabold bg-[#F2A900] text-[#091529] border-2 border-[#091529] shadow-[3px_3px_0px_0px_#091529] hover:brightness-95 inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 shrink-0 min-h-[44px]"
+            >
+              <FaUpload className="w-3.5 h-3.5" />
+              {uploading ? "Compressing & Uploading..." : "Select Multiple Photos"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Live WebP Compression Queue */}
+      {queue.length > 0 && (
+        <div className="bg-white border-2 border-[#091529] shadow-[4px_4px_0px_0px_#091529] rounded-2xl p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-display text-sm font-black text-[#091529]">
+                WebP Upload Queue ({queue.filter((q) => q.status === "done").length}/{queue.length})
+              </span>
+              {totalQueueComp < totalQueueOrig && (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-extrabold">
+                  {formatBytes(totalQueueOrig)} → {formatBytes(totalQueueComp)} (-{totalQueueSaved}%)
+                </span>
+              )}
+            </div>
+            {!uploading && (
+              <button
+                type="button"
+                onClick={() => setQueue([])}
+                className="text-[11px] font-bold text-[#43526B] hover:text-[#091529] cursor-pointer"
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+          <div className="max-h-48 overflow-y-auto divide-y divide-[#091529]/10">
+            {queue.map((item) => (
+              <div key={item.id} className="py-1.5 flex items-center justify-between gap-3 text-xs">
+                <span className="font-semibold text-[#091529] truncate">{item.name}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {item.compressedSize !== undefined ? (
+                    <span className="text-[11px] font-bold text-[#43526B]">
+                      {formatBytes(item.originalSize)} →{" "}
+                      <span className="text-emerald-700">
+                        {formatBytes(item.compressedSize)}
+                        {item.converted ? ` (-${item.savedPercent}%)` : ""}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-[#43526B]">
+                      {formatBytes(item.originalSize)}
+                    </span>
+                  )}
+                  {item.status === "compressing" && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#E4ECFA] text-[#1246B5] text-[10px] font-extrabold">
+                      WebP...
+                    </span>
+                  )}
+                  {item.status === "uploading" && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-[10px] font-extrabold">
+                      Uploading...
+                    </span>
+                  )}
+                  {item.status === "done" && (
+                    <FaCheckCircle className="w-3.5 h-3.5 text-emerald-600" />
+                  )}
+                  {item.status === "error" && (
+                    <span title={item.error || "Failed"} className="inline-flex items-center gap-1 text-red-600 font-bold text-[10px]">
+                      <FaExclamationCircle className="w-3.5 h-3.5" /> Failed
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Filters & Bulk bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1.5 items-center">
           {(["All", ...CATEGORIES] as const).map((cat) => (
             <button
               key={cat}
@@ -351,6 +574,15 @@ export default function MediaShowcaseManager({
               )}
             </button>
           ))}
+          {!readOnly && filtered.length > 0 && (
+            <button
+              type="button"
+              onClick={selectAllFiltered}
+              className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-[#F4F7FC] text-[#1246B5] border border-[#091529]/25 hover:border-[#1246B5] cursor-pointer"
+            >
+              {filtered.every((p) => selectedIds.includes(p.id)) ? "Unselect all" : "Select all"}
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -385,7 +617,7 @@ export default function MediaShowcaseManager({
           </p>
           <p className="text-xs text-[#43526B] mt-1 max-w-md mx-auto">
             {posts.length === 0
-              ? "Click \"Quick Upload Photos\" above to upload event, celebration, workshop, or campus pictures directly to the public /media tab."
+              ? "Drag & drop multiple photos above or click \"Select Multiple Photos\" to compress them to WebP and publish straight to /media."
               : "Try switching categories or clearing your search query."}
           </p>
         </div>
@@ -401,19 +633,22 @@ export default function MediaShowcaseManager({
                   post.isHidden ? "opacity-65" : ""
                 } ${isSelected ? "ring-4 ring-[#F2A900]" : ""}`}
               >
-                <div className="relative aspect-4/3 bg-[#E4ECFA] border-b-2 border-[#091529] overflow-hidden">
+                <div className="relative aspect-[4/3] bg-[#E4ECFA] border-b-2 border-[#091529] overflow-hidden">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={post.image}
                     alt={post.title}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                   {!readOnly && (
-                    <label className="absolute top-2.5 left-2.5 w-6 h-6 rounded-md bg-white border-2 border-[#091529] flex items-center justify-center cursor-pointer shadow-xs">
+                    <label className="absolute top-2.5 left-2.5 w-7 h-7 rounded-md bg-white border-2 border-[#091529] flex items-center justify-center cursor-pointer shadow-xs">
                       <input
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => toggleSelect(post.id)}
-                        className="accent-[#1246B5]"
+                        className="accent-[#1246B5] w-4 h-4"
                       />
                     </label>
                   )}
@@ -528,6 +763,7 @@ export default function MediaShowcaseManager({
             <div className="p-5 space-y-4">
               {editing.image && (
                 <div className="aspect-video rounded-xl overflow-hidden border-2 border-[#091529] bg-[#E4ECFA]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={editing.image}
                     alt={editing.title || "Preview"}
@@ -554,7 +790,7 @@ export default function MediaShowcaseManager({
                   className="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-[#F2A900] text-[#091529] border-2 border-[#091529] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <FaUpload className="w-3 h-3" />
-                  {uploading ? "Uploading..." : "Upload Image"}
+                  {uploading ? "Compressing..." : "Upload WebP"}
                 </button>
                 <input
                   type="text"

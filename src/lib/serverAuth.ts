@@ -62,7 +62,10 @@ export async function readContentForAuth(): Promise<SiteContentData> {
       (b: { pathname: string; url: string }) => b.pathname === CONTENT_PATH
     );
     if (!match) return {};
-    const res = await fetch(`${match.url}?t=${Date.now()}`, { cache: "no-store" });
+    const res = await fetch(`${match.url}?t=${Date.now()}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
     if (!res.ok) return {};
     const data = (await res.json()) as SiteContentData;
     return data && typeof data === "object" ? data : {};

@@ -23,6 +23,12 @@ export default function MediaPage() {
   const { mediaGallery, sitePages } = useSiteContent();
   const [category, setCategory] = useState<CategoryFilter>("All");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(search.trim().toLowerCase()), 300);
+    return () => window.clearTimeout(t);
+  }, [search]);
   const [featuredOnly, setFeaturedOnly] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
@@ -37,7 +43,7 @@ export default function MediaPage() {
   );
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch;
     return visiblePosts.filter((item) => {
       if (category !== "All" && item.category !== category) return false;
       if (featuredOnly && !item.featured) return false;
@@ -48,7 +54,7 @@ export default function MediaPage() {
         item.category.toLowerCase().includes(q)
       );
     });
-  }, [visiblePosts, category, featuredOnly, search]);
+  }, [visiblePosts, category, featuredOnly, debouncedSearch]);
 
   useEffect(() => {
     if (activeIndex === null) return;
@@ -216,6 +222,8 @@ export default function MediaPage() {
                     <img
                       src={item.image}
                       alt={item.title}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                     <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">

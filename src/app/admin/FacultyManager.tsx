@@ -21,6 +21,7 @@ import {
 } from "react-icons/fa";
 import type { FacultyMember } from "@/types";
 import { defaultFaculty } from "@/lib/SiteContentContext";
+import { compressImageToWebp, formatBytes } from "@/lib/imageToWebp";
 
 interface FacultyManagerProps {
   adminKey: string;
@@ -94,8 +95,12 @@ export default function FacultyManager({
     }
     setUploading(true);
     try {
+      const compressed = await compressImageToWebp(file, {
+        quality: 0.88,
+        maxDimension: 1024,
+      });
       const formData = new FormData();
-      formData.append("file", file);
+      formData.append("file", compressed.file);
       formData.append("category", "faculty");
       const res = await fetch("/api/media", {
         method: "POST",
@@ -113,7 +118,10 @@ export default function FacultyManager({
         return;
       }
       setEditing((prev) => (prev ? { ...prev, image: url } : prev));
-      onToast("ok", "Faculty photo uploaded! Save the profile to apply.");
+      const savingsMsg = compressed.converted
+        ? ` (${formatBytes(compressed.originalSize)} → ${formatBytes(compressed.compressedSize)} WebP, -${compressed.savedPercent}%)`
+        : "";
+      onToast("ok", `Faculty photo uploaded${savingsMsg}! Save the profile to apply.`);
     } catch {
       onToast("err", "Network error while uploading photo.");
     } finally {

@@ -6,6 +6,8 @@ import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
 const CONTENT_PATH = "meta/site-content.json";
 
 import { authorizeAdminRequest, hasBlobConfig as serverHasBlobConfig } from "@/lib/serverAuth";
+import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
+import { logJson, makeRequestId } from "@/lib/logger";
 import type {
   ActivityEntry,
   AdminUserRecord,
@@ -54,7 +56,7 @@ async function readContent(): Promise<SiteContentData> {
   const match = blobs.find((b) => b.pathname === CONTENT_PATH);
   if (!match) return {};
 
-  const res = await fetch(`${match.url}?t=${Date.now()}`, { cache: "no-store" });
+  const res = await fetch(`${match.url}?t=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
   if (!res.ok) return {};
 
   const data = (await res.json()) as SiteContentData;
@@ -105,6 +107,16 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const requestId = makeRequestId(req.headers.get("x-request-id"));
+  const ip = getClientIp(req.headers);
+  const rl = checkRateLimit(`content:post:${ip}`, 60, 60_000);
+  if (!rl.ok) {
+    logJson("warn", "rate_limit_exceeded", { route: "/api/content", method: "POST" }, requestId);
+    return NextResponse.json(
+      { error: "Too many requests. Please wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
   let current: SiteContentData = {};
   try {
     current = await readContent();

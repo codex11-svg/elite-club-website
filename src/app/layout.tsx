@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Analytics } from "@vercel/analytics/react";
 import { Mouse_Memoirs, DM_Sans } from "next/font/google";
 import "./globals.css";
+import { MotionConfig } from "framer-motion";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import ScrollToTop from "@/components/ui/ScrollToTop";
@@ -60,13 +61,15 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${mouseMemoirs.variable} ${dmSans.variable}`}>
       <body className="bg-[#F4F7FC] text-[#091529] antialiased min-h-[100dvh] overflow-x-clip">
-        <SiteContentProvider>
-          <ScrollProgress />
-          <Navbar />
-          <main className="w-full min-w-0">{children}</main>
-          <Footer />
-          <ScrollToTop />
-        </SiteContentProvider>
+        <MotionConfig reducedMotion="user">
+          <SiteContentProvider>
+            <ScrollProgress />
+            <Navbar />
+            <main className="w-full min-w-0">{children}</main>
+            <Footer />
+            <ScrollToTop />
+          </SiteContentProvider>
+        </MotionConfig>
         <Analytics />
       </body>
     </html>
