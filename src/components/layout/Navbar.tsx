@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
@@ -41,39 +41,49 @@ const BANNER_ICONS = {
   rocket: FaRocket,
 };
 
+function parseEndOfDay(dateStr?: string): number | null {
+  if (!dateStr) return null;
+  const trimmed = dateStr.trim();
+  if (!trimmed) return null;
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? `${trimmed}T23:59:59`
+    : trimmed;
+  const ms = new Date(normalized).getTime();
+  return Number.isNaN(ms) ? null : ms;
+}
+
 export default function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [dismissedKey, setDismissedKey] = useState<string>("");
+  const [nowMs, setNowMs] = useState<number | null>(null);
+  const [topBarHeight, setTopBarHeight] = useState(0);
+  const topBarRef = useRef<HTMLDivElement | null>(null);
   const pathname = usePathname();
   const { announcement, maintenance } = useSiteContent();
 
   const bannerKey = `${announcement?.updatedAt || ""}:${announcement?.text || ""}`;
 
   useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem("elite_dismissed_banner") || "";
-      setDismissedKey(saved);
-    } catch {
-      // ignore
-    }
+    const id = window.setTimeout(() => {
+      try {
+        setDismissedKey(sessionStorage.getItem("elite_dismissed_banner") || "");
+      } catch {
+        // ignore
+      }
+      setNowMs(Date.now());
+    }, 0);
+    return () => window.clearTimeout(id);
   }, []);
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 24);
-    window.addEventListener("scroll", handleScroll);
+    window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  useEffect(() => {
-    setIsMobileMenuOpen(false);
-  }, [pathname]);
-
-  const isExpired = Boolean(
-    announcement?.expiresAt &&
-      !Number.isNaN(new Date(announcement.expiresAt).getTime()) &&
-      new Date(announcement.expiresAt).getTime() < Date.now()
-  );
+  const expiresAtMs = parseEndOfDay(announcement?.expiresAt);
+  const isExpired = expiresAtMs !== null && nowMs !== null && expiresAtMs < nowMs;
 
   const showBanner =
     Boolean(announcement?.enabled) &&
@@ -83,6 +93,25 @@ export default function Navbar() {
     pathname !== "/admin";
 
   const showMaintenance = Boolean(maintenance?.enabled) && pathname !== "/admin";
+
+  useEffect(() => {
+    const el = topBarRef.current;
+    if (!el || (!showBanner && !showMaintenance)) {
+      const resetId = window.setTimeout(() => setTopBarHeight(0), 0);
+      return () => window.clearTimeout(resetId);
+    }
+
+    const measure = () => setTopBarHeight(el.getBoundingClientRect().height);
+    measure();
+
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(measure);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [showBanner, showMaintenance, announcement?.text, maintenance?.message]);
 
   const bannerThemeClass = BANNER_STYLES[announcement?.theme || "amber"];
   const BannerIcon = BANNER_ICONS[announcement?.icon || "bullhorn"] || FaBullhorn;
@@ -109,42 +138,50 @@ export default function Navbar() {
             : "bg-[#F4F7FC]/90 backdrop-blur-sm border-b border-[#091529]/10"
         }`}
       >
-        {showMaintenance && (
-          <div className="bg-[#091529] text-[#F2A900] border-b-2 border-[#F2A900] px-4 py-1.5 text-xs font-bold">
-            <div className="max-w-7xl mx-auto flex items-center justify-center gap-2">
-              <FaTools className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">
-                {maintenance.message || "Website update in progress — check back shortly!"}
-              </span>
-            </div>
-          </div>
-        )}
+        {(showBanner || showMaintenance) && (
+          <div ref={topBarRef}>
+            {showMaintenance && (
+              <div className="bg-[#091529] text-[#F2A900] border-b-2 border-[#F2A900] px-4 py-1.5 text-xs font-bold">
+                <div className="max-w-7xl mx-auto flex items-center justify-center gap-2">
+                  <FaTools className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-center leading-snug">
+                    {maintenance.message || "Website update in progress — check back shortly!"}
+                  </span>
+                </div>
+              </div>
+            )}
 
-        {showBanner && (
-          <div className={`border-b-2 px-4 py-2 text-xs font-bold ${bannerThemeClass}`}>
-            <div className={`max-w-7xl mx-auto flex items-center justify-center gap-2.5 relative ${canDismiss ? "pr-8" : ""}`}>
-              <BannerIcon className="w-3.5 h-3.5 shrink-0" />
-              <span className="text-center leading-snug">{announcement.text}</span>
-              {announcement.link?.trim() && (
-                <a
-                  href={announcement.link}
-                  target={/^https?:\/\//i.test(announcement.link) ? "_blank" : undefined}
-                  rel={/^https?:\/\//i.test(announcement.link) ? "noopener noreferrer" : undefined}
-                  className="underline underline-offset-2 whitespace-nowrap font-extrabold hover:opacity-80 shrink-0"
+            {showBanner && (
+              <div className={`border-b-2 px-4 py-2 text-xs font-bold ${bannerThemeClass}`}>
+                <div
+                  className={`max-w-7xl mx-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 relative ${
+                    canDismiss ? "pr-8" : ""
+                  }`}
                 >
-                  {announcement.linkLabel || "Learn more"} →
-                </a>
-              )}
-              {canDismiss && (
-                <button
-                  onClick={handleDismissBanner}
-                  aria-label="Dismiss announcement"
-                  className="absolute right-0 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-black/10 cursor-pointer"
-                >
-                  <FaTimes className="w-3 h-3" />
-                </button>
-              )}
-            </div>
+                  <BannerIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-center leading-snug">{announcement.text}</span>
+                  {announcement.link?.trim() && (
+                    <a
+                      href={announcement.link}
+                      target={/^https?:\/\//i.test(announcement.link) ? "_blank" : undefined}
+                      rel={/^https?:\/\//i.test(announcement.link) ? "noopener noreferrer" : undefined}
+                      className="underline underline-offset-2 whitespace-nowrap font-extrabold hover:opacity-80 shrink-0"
+                    >
+                      {announcement.linkLabel || "Learn more"} →
+                    </a>
+                  )}
+                  {canDismiss && (
+                    <button
+                      onClick={handleDismissBanner}
+                      aria-label="Dismiss announcement"
+                      className="absolute right-0 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-black/10 cursor-pointer"
+                    >
+                      <FaTimes className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -207,7 +244,7 @@ export default function Navbar() {
             </div>
 
             <button
-              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              onClick={() => setIsMobileMenuOpen((open) => !open)}
               className="lg:hidden p-2.5 rounded-xl bg-white border-2 border-[#091529] shadow-[3px_3px_0_0_#091529] text-[#091529] hover:bg-[#F2A900] transition-colors"
               aria-label="Toggle menu"
             >
@@ -217,9 +254,9 @@ export default function Navbar() {
         </div>
       </motion.nav>
 
-      {/* Dynamic spacer so fixed banner/maintenance bar never overlaps page headings */}
-      {(showBanner || showMaintenance) && (
-        <div aria-hidden="true" className={showBanner && showMaintenance ? "h-16" : "h-9"} />
+      {/* Measured dynamic spacer so wrapped banners never overlap page headings */}
+      {topBarHeight > 0 && (
+        <div aria-hidden="true" style={{ height: `${topBarHeight}px` }} />
       )}
 
       <AnimatePresence>
@@ -235,7 +272,7 @@ export default function Navbar() {
               className="absolute inset-0 bg-[#091529]/40 backdrop-blur-xs"
               onClick={() => setIsMobileMenuOpen(false)}
             />
-            <div className="relative pt-28 px-4">
+            <div className="relative pt-28 px-4" style={{ marginTop: topBarHeight > 0 ? `${topBarHeight}px` : undefined }}>
               <div className="bg-[#F4F7FC] rounded-3xl border-2 border-[#091529] shadow-[8px_8px_0_0_#091529] p-5 space-y-2">
                 {navLinks.map((link, index) => (
                   <motion.div
@@ -246,6 +283,7 @@ export default function Navbar() {
                   >
                     <Link
                       href={link.href}
+                      onClick={() => setIsMobileMenuOpen(false)}
                       className={`block px-5 py-3 rounded-2xl font-display text-2xl tracking-wide transition-all border-2 ${
                         pathname === link.href
                           ? "bg-[#1246B5] text-[#F4F7FC] border-[#091529] shadow-[3px_3px_0_0_#091529]"
@@ -259,6 +297,7 @@ export default function Navbar() {
                 <div className="pt-2">
                   <Link
                     href="/join"
+                    onClick={() => setIsMobileMenuOpen(false)}
                     className="flex items-center justify-center gap-2 w-full py-3.5 rounded-2xl bg-[#091529] text-[#F2A900] font-bold uppercase tracking-wider text-sm border-2 border-[#091529]"
                   >
                     Join The Club

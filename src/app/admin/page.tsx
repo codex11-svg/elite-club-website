@@ -36,6 +36,7 @@ import {
   FaHistory,
   FaExclamationTriangle,
   FaStar,
+  FaRegStar,
   FaUserCheck,
   FaDatabase,
   FaList,
@@ -52,6 +53,9 @@ import {
   FaUserGraduate,
   FaPaste,
   FaExpand,
+  FaChevronLeft,
+  FaChevronRight,
+  FaBroom,
 } from "react-icons/fa";
 import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
 import {
@@ -78,6 +82,17 @@ type MediaFolder = "events" | "team";
 type EventSort = "custom" | "date_desc" | "date_asc" | "registered_desc" | "title_asc";
 type TeamSort = "custom" | "name_asc" | "role_asc" | "gen_desc";
 type MediaSort = "newest" | "oldest" | "largest" | "smallest" | "name_asc";
+type MediaExtFilter = "all" | "jpg" | "png" | "webp" | "gif";
+type CmsSectionKey =
+  | "events"
+  | "teamMembers"
+  | "faqs"
+  | "sponsors"
+  | "features"
+  | "techStack"
+  | "siteInfo"
+  | "announcement"
+  | "maintenance";
 
 interface BlobItem {
   url: string;
@@ -94,11 +109,70 @@ interface ToastItem {
   onUndo?: () => void;
 }
 
+interface OptimisticSaveOptions<T> {
+  logNote?: string;
+  clearDirtyTab?: SectionTab;
+  applyLocal?: (d: T) => void;
+  allowUndo?: boolean;
+}
+
 const EVENT_TYPES = ["Workshop", "Hackathon", "Bootcamp", "Seminar", "Competition"];
+const TIME_PRESETS = [
+  { label: "Morning", value: "10:00 AM - 01:00 PM" },
+  { label: "Afternoon", value: "02:00 PM - 05:00 PM" },
+  { label: "Full Day", value: "09:30 AM - 05:00 PM" },
+];
+const BIO_TEMPLATES = [
+  "Building full-stack web apps and hardware prototypes with The Elite Club, Dept. of ECS.",
+  "Exploring embedded systems, IoT, and robotics at AIKTC New Panvel.",
+  "Focused on UI/UX design, branding, and visual storytelling for campus tech events.",
+  "Leading community outreach, workshops, and peer learning in Electronics & Computer Science.",
+];
 const PARTNER_TIERS: Sponsor["tier"][] = [
   "Placement Partner",
   "Recruiter",
   "Training Partner",
+];
+const BANNER_PRESETS: Array<{
+  label: string;
+  text: string;
+  linkLabel: string;
+  link: string;
+  theme: AnnouncementBanner["theme"];
+  icon: NonNullable<AnnouncementBanner["icon"]>;
+}> = [
+  {
+    label: "Registrations Open",
+    text: "Registrations are live for our next hands-on ECS workshop! Limited seats.",
+    linkLabel: "Register now",
+    link: "/events",
+    theme: "amber",
+    icon: "bullhorn",
+  },
+  {
+    label: "Event Today",
+    text: "Today at AIKTC! Join us for the live session — check venue & timings.",
+    linkLabel: "Event details",
+    link: "/events",
+    theme: "blue",
+    icon: "calendar",
+  },
+  {
+    label: "Deadline Tonight",
+    text: "Final call! Registrations close tonight at 11:59 PM. Grab your spot now.",
+    linkLabel: "Join now",
+    link: "/events",
+    theme: "dark",
+    icon: "bolt",
+  },
+  {
+    label: "Results Out",
+    text: "Hackathon & event results are live! Congratulations to all winning teams.",
+    linkLabel: "See highlights",
+    link: "/events",
+    theme: "teal",
+    icon: "star",
+  },
 ];
 
 const BANNER_PREVIEW_CLASSES: Record<AnnouncementBanner["theme"], string> = {
@@ -142,8 +216,11 @@ function toCsvCell(val: unknown): string {
 
 function buildIcsFile(ev: Event): string {
   const rawDate = (ev.date || "").replace(/-/g, "");
-  const datePart = /^\d{8}$/.test(rawDate) ? rawDate : new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  const escapeIcs = (s: string) => s.replace(/[\n\r]+/g, " ").replace(/([,;\\])/g, "\\$1");
+  const datePart = /^\d{8}$/.test(rawDate)
+    ? rawDate
+    : new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const escapeIcs = (s: string) =>
+    s.replace(/[\n\r]+/g, " ").replace(/([,;\\])/g, "\\$1");
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -152,7 +229,11 @@ function buildIcsFile(ev: Event): string {
     `UID:${ev.id}@elite.aiktc.ac.in`,
     `DTSTART;VALUE=DATE:${datePart}`,
     `SUMMARY:${escapeIcs(ev.title)}`,
-    `DESCRIPTION:${escapeIcs(ev.description || "")}${ev.registrationLink && ev.registrationLink !== "#" ? ` Register: ${ev.registrationLink}` : ""}`,
+    `DESCRIPTION:${escapeIcs(ev.description || "")}${
+      ev.registrationLink && ev.registrationLink !== "#"
+        ? ` Register: ${ev.registrationLink}`
+        : ""
+    }`,
     `LOCATION:${escapeIcs(ev.venue || ev.location || "AIKTC SOET, New Panvel")}`,
     "END:VEVENT",
     "END:VCALENDAR",
@@ -174,10 +255,39 @@ function buildPromoText(ev: Event, handle: string): string {
   return lines.join("\n");
 }
 
+function getExpiryStatus(
+  expiresAt: string | undefined,
+  nowMs: number | null
+): { label: string; expired: boolean } | null {
+  if (!expiresAt?.trim() || nowMs === null) return null;
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(expiresAt.trim())
+    ? `${expiresAt.trim()}T23:59:59`
+    : expiresAt.trim();
+  const target = new Date(normalized).getTime();
+  if (Number.isNaN(target)) return null;
+  const diffDays = Math.ceil((target - nowMs) / (1000 * 60 * 60 * 24));
+  if (target < nowMs) return { label: "Expired", expired: true };
+  if (diffDays <= 1) return { label: "Expires today", expired: false };
+  return { label: `Expires in ${diffDays}d`, expired: false };
+}
+
+function getFileExt(pathname: string): MediaExtFilter {
+  const lower = pathname.toLowerCase();
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "jpg";
+  if (lower.endsWith(".png")) return "png";
+  if (lower.endsWith(".webp")) return "webp";
+  if (lower.endsWith(".gif")) return "gif";
+  return "all";
+}
+
 async function compressImageIfNeeded(
   file: File
 ): Promise<{ file: File; savedText: string | null }> {
-  if (file.type === "image/gif" || !file.type.startsWith("image/") || file.size < 180 * 1024) {
+  if (
+    file.type === "image/gif" ||
+    !file.type.startsWith("image/") ||
+    file.size < 180 * 1024
+  ) {
     return { file, savedText: null };
   }
   try {
@@ -232,8 +342,10 @@ export default function AdminCMSPage() {
   const [keyInput, setKeyInput] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [tab, setTab] = useState<SectionTab>("overview");
+  const [sidebarCompact, setSidebarCompact] = useState(false);
   const [syncState, setSyncState] = useState<"idle" | "syncing" | "error">("idle");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [nowMs, setNowMs] = useState<number | null>(null);
 
   // Local editable drafts synced from live site context
   const [eventsDraft, setEventsDraft] = useState<Event[]>(site.events);
@@ -247,24 +359,41 @@ export default function AdminCMSPage() {
   const [maintenanceDraft, setMaintenanceDraft] = useState<MaintenanceConfig>(site.maintenance);
 
   const [dirtyTabs, setDirtyTabs] = useState<Partial<Record<SectionTab, boolean>>>({});
-  const dirtyRef = useRef(dirtyTabs);
-  dirtyRef.current = dirtyTabs;
-
-  // Only sync from context into tabs that are NOT currently being edited (prevents clobbering user input)
+  const dirtyRef = useRef<Partial<Record<SectionTab, boolean>>>({});
   useEffect(() => {
-    if (!dirtyRef.current.events) setEventsDraft(site.events);
-    if (!dirtyRef.current.team) setTeamDraft(site.teamMembers);
-    if (!dirtyRef.current.faqs) setFaqsDraft(site.faqs);
-    if (!dirtyRef.current.partners) setSponsorsDraft(site.sponsors);
-    if (!dirtyRef.current.tracks) {
-      setFeaturesDraft(site.features);
-      setStackDraft(site.techStack);
-    }
-    if (!dirtyRef.current.info) setInfoDraft(site.siteInfo);
-    if (!dirtyRef.current.banner) {
-      setBannerDraft(site.announcement);
-      setMaintenanceDraft(site.maintenance);
-    }
+    dirtyRef.current = dirtyTabs;
+  }, [dirtyTabs]);
+
+  // Warn before leaving page with unsaved edits
+  useEffect(() => {
+    const hasAnyDirty = Object.values(dirtyTabs).some(Boolean);
+    if (!hasAnyDirty) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [dirtyTabs]);
+
+  // Sync from context into tabs that are NOT currently being edited
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (!dirtyRef.current.events) setEventsDraft(site.events);
+      if (!dirtyRef.current.team) setTeamDraft(site.teamMembers);
+      if (!dirtyRef.current.faqs) setFaqsDraft(site.faqs);
+      if (!dirtyRef.current.partners) setSponsorsDraft(site.sponsors);
+      if (!dirtyRef.current.tracks) {
+        setFeaturesDraft(site.features);
+        setStackDraft(site.techStack);
+      }
+      if (!dirtyRef.current.info) setInfoDraft(site.siteInfo);
+      if (!dirtyRef.current.banner) {
+        setBannerDraft(site.announcement);
+        setMaintenanceDraft(site.maintenance);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [
     site.events,
     site.teamMembers,
@@ -277,12 +406,15 @@ export default function AdminCMSPage() {
     site.maintenance,
   ]);
 
-  // View & Sort states
+  // View & Filter states
   const [eventSearch, setEventSearch] = useState("");
   const [eventFilter, setEventFilter] = useState<"all" | "upcoming" | "past" | "draft">("all");
+  const [eventTypeFilter, setEventTypeFilter] = useState<string>("All");
   const [eventSort, setEventSort] = useState<EventSort>("custom");
   const [eventView, setEventView] = useState<"cards" | "table">("cards");
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
+  const [inlineEditEventId, setInlineEditEventId] = useState<number | null>(null);
+  const [inlineEventTitle, setInlineEventTitle] = useState("");
   const [selectedEventIds, setSelectedEventIds] = useState<number[]>([]);
   const eventFileRef = useRef<HTMLInputElement | null>(null);
 
@@ -311,6 +443,7 @@ export default function AdminCMSPage() {
   const [mediaLoading, setMediaLoading] = useState(false);
   const [mediaSearch, setMediaSearch] = useState("");
   const [mediaSort, setMediaSort] = useState<MediaSort>("newest");
+  const [mediaExtFilter, setMediaExtFilter] = useState<MediaExtFilter>("all");
   const [showUnusedOnly, setShowUnusedOnly] = useState(false);
   const [selectedMediaUrls, setSelectedMediaUrls] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -343,12 +476,29 @@ export default function AdminCMSPage() {
     summary: string[];
   } | null>(null);
 
-  // Last undo action ref (for Ctrl/Cmd + Z)
   const lastUndoRef = useRef<(() => void) | null>(null);
+  const optimisticSaveRef = useRef<
+    (<T,>(
+      section: CmsSectionKey,
+      nextData: T,
+      prevData: T,
+      label: string,
+      opts?: OptimisticSaveOptions<T>
+    ) => Promise<boolean>) | null
+  >(null);
 
+  // Hydrate saved session key + timestamp safely on client
   useEffect(() => {
-    const saved = sessionStorage.getItem("elite_admin_key");
-    if (saved) setAdminKey(saved);
+    const id = window.setTimeout(() => {
+      try {
+        const saved = sessionStorage.getItem("elite_admin_key");
+        if (saved) setAdminKey(saved);
+      } catch {
+        // ignore
+      }
+      setNowMs(Date.now());
+    }, 0);
+    return () => window.clearTimeout(id);
   }, []);
 
   // Auto-save recovery for event & member editors
@@ -376,8 +526,10 @@ export default function AdminCMSPage() {
     (type: "ok" | "err" | "info", text: string, undo?: { label: string; fn: () => void }) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       if (undo) lastUndoRef.current = undo.fn;
-      setToasts((prev) => [{ id, type, text, undoLabel: undo?.label, onUndo: undo?.fn }, ...prev].slice(0, 4));
-      setTimeout(() => {
+      setToasts((prev) =>
+        [{ id, type, text, undoLabel: undo?.label, onUndo: undo?.fn }, ...prev].slice(0, 4)
+      );
+      window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
       }, undo ? 6500 : 3200);
     },
@@ -389,35 +541,18 @@ export default function AdminCMSPage() {
   };
 
   /**
-   * FAST OPTIMISTIC SAVE:
-   * Updates React context + local UI in 0ms, sends POST /api/content in background,
-   * applies server's returned content directly (NO extra refreshContent roundtrip!).
+   * FAST OPTIMISTIC SAVE (0ms UI update, background Vercel Blob write, rollback on error)
    */
   const optimisticSave = useCallback(
     async <T,>(
-      section:
-        | "events"
-        | "teamMembers"
-        | "faqs"
-        | "sponsors"
-        | "features"
-        | "techStack"
-        | "siteInfo"
-        | "announcement"
-        | "maintenance",
+      section: CmsSectionKey,
       nextData: T,
       prevData: T,
       label: string,
-      opts?: {
-        logNote?: string;
-        clearDirtyTab?: SectionTab;
-        applyLocal?: (d: T) => void;
-        allowUndo?: boolean;
-      }
+      opts?: OptimisticSaveOptions<T>
     ): Promise<boolean> => {
       if (!adminKey) return false;
 
-      // 1. Instant 0ms UI update
       opts?.applyLocal?.(nextData);
       site.patchSection(section, nextData as never);
       if (opts?.clearDirtyTab) {
@@ -427,17 +562,22 @@ export default function AdminCMSPage() {
 
       const undoFn = opts?.allowUndo
         ? () => {
-            void optimisticSave(section, prevData, nextData, `Restored ${label}`, {
-              logNote: `Undo: restored ${label}`,
-              applyLocal: opts?.applyLocal,
-              allowUndo: false,
-            });
+            void optimisticSaveRef.current?.(
+              section,
+              prevData,
+              nextData,
+              `Restored ${label}`,
+              {
+                logNote: `Undo: restored ${label}`,
+                applyLocal: opts?.applyLocal,
+                allowUndo: false,
+              }
+            );
           }
         : undefined;
 
       pushToast("ok", label, undoFn ? { label: "Undo", fn: undoFn } : undefined);
 
-      // 2. Background persistence to Vercel Blob
       try {
         const res = await fetch("/api/content", {
           method: "POST",
@@ -445,7 +585,11 @@ export default function AdminCMSPage() {
             "Content-Type": "application/json",
             "x-admin-key": adminKey,
           },
-          body: JSON.stringify({ section, data: nextData, logNote: opts?.logNote || label }),
+          body: JSON.stringify({
+            section,
+            data: nextData,
+            logNote: opts?.logNote || label,
+          }),
         });
         const json = await res.json();
         if (!res.ok) {
@@ -454,7 +598,6 @@ export default function AdminCMSPage() {
             setAdminKey("");
             setAuthError("Incorrect password.");
           }
-          // Roll back on failure
           opts?.applyLocal?.(prevData);
           site.patchSection(section, prevData as never);
           setSyncState("error");
@@ -477,7 +620,10 @@ export default function AdminCMSPage() {
     [adminKey, pushToast, site]
   );
 
-  // Fire-and-forget legacy assignment sync so stale assignments.json never overrides
+  useEffect(() => {
+    optimisticSaveRef.current = optimisticSave;
+  }, [optimisticSave]);
+
   const syncLegacyAssignment = (
     category: MediaFolder,
     targetId: number,
@@ -552,10 +698,36 @@ export default function AdminCMSPage() {
   );
 
   useEffect(() => {
-    if (adminKey) void loadAllMedia(adminKey);
-  }, [adminKey, loadAllMedia]);
+    if (!adminKey) return;
+    let cancelled = false;
+    Promise.all([
+      fetch("/api/media?category=events", { headers: { "x-admin-key": adminKey } }),
+      fetch("/api/media?category=team", { headers: { "x-admin-key": adminKey } }),
+    ])
+      .then(async ([evRes, tmRes]) => {
+        if (cancelled) return;
+        if (evRes.status === 401 || tmRes.status === 401) {
+          sessionStorage.removeItem("elite_admin_key");
+          setAdminKey("");
+          setAuthError("Incorrect password.");
+          return;
+        }
+        const evJson = evRes.ok ? await evRes.json() : { blobs: [] };
+        const tmJson = tmRes.ok ? await tmRes.json() : { blobs: [] };
+        if (cancelled) return;
+        setAllMedia({
+          events: Array.isArray(evJson.blobs) ? evJson.blobs : [],
+          team: Array.isArray(tmJson.blobs) ? tmJson.blobs : [],
+        });
+      })
+      .catch(() => {
+        if (!cancelled) pushToast("err", "Could not load Media Library.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [adminKey, pushToast]);
 
-  // Discard unsaved edits for active tab
   const discardTab = (targetTab: SectionTab) => {
     if (targetTab === "faqs") setFaqsDraft(site.faqs);
     if (targetTab === "partners") setSponsorsDraft(site.sponsors);
@@ -572,13 +744,14 @@ export default function AdminCMSPage() {
     pushToast("info", "Unsaved edits discarded.");
   };
 
-  // Global keyboard shortcuts: Cmd/Ctrl + K, Cmd/Ctrl + S, Cmd/Ctrl + Z, Esc
+  // Global keyboard shortcuts
   useEffect(() => {
     if (!adminKey) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const isMod = e.metaKey || e.ctrlKey;
       const targetTag = (e.target as HTMLElement)?.tagName;
-      const isTyping = targetTag === "INPUT" || targetTag === "TEXTAREA" || targetTag === "SELECT";
+      const isTyping =
+        targetTag === "INPUT" || targetTag === "TEXTAREA" || targetTag === "SELECT";
 
       if (isMod && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -586,20 +759,36 @@ export default function AdminCMSPage() {
       } else if (isMod && e.key.toLowerCase() === "s") {
         if (tab === "faqs") {
           e.preventDefault();
-          void optimisticSave("faqs", faqsDraft, site.faqs, "FAQs saved", { clearDirtyTab: "faqs" });
+          void optimisticSave("faqs", faqsDraft, site.faqs, "FAQs saved", {
+            clearDirtyTab: "faqs",
+          });
         } else if (tab === "partners") {
           e.preventDefault();
-          void optimisticSave("sponsors", sponsorsDraft, site.sponsors, "Partners saved", { clearDirtyTab: "partners" });
+          void optimisticSave("sponsors", sponsorsDraft, site.sponsors, "Partners saved", {
+            clearDirtyTab: "partners",
+          });
         } else if (tab === "tracks") {
           e.preventDefault();
-          void optimisticSave("features", featuresDraft, site.features, "Tracks saved", { clearDirtyTab: "tracks" });
-          void optimisticSave("techStack", stackDraft, site.techStack, "Tech stack saved", { clearDirtyTab: "tracks" });
+          void optimisticSave("features", featuresDraft, site.features, "Tracks saved", {
+            clearDirtyTab: "tracks",
+          });
+          void optimisticSave("techStack", stackDraft, site.techStack, "Tech stack saved", {
+            clearDirtyTab: "tracks",
+          });
         } else if (tab === "info") {
           e.preventDefault();
-          void optimisticSave("siteInfo", infoDraft, site.siteInfo, "Club info saved", { clearDirtyTab: "info" });
+          void optimisticSave("siteInfo", infoDraft, site.siteInfo, "Club info saved", {
+            clearDirtyTab: "info",
+          });
         } else if (tab === "banner") {
           e.preventDefault();
-          void optimisticSave("announcement", bannerDraft, site.announcement, "Announcement updated", { clearDirtyTab: "banner" });
+          void optimisticSave(
+            "announcement",
+            bannerDraft,
+            site.announcement,
+            "Announcement updated",
+            { clearDirtyTab: "banner" }
+          );
         }
       } else if (isMod && e.key.toLowerCase() === "z" && !isTyping && lastUndoRef.current) {
         e.preventDefault();
@@ -612,6 +801,7 @@ export default function AdminCMSPage() {
         setPickerModal(null);
         setLightboxItem(null);
         setBulkImportOpen(false);
+        setInlineEditEventId(null);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -634,6 +824,127 @@ export default function AdminCMSPage() {
     optimisticSave,
   ]);
 
+  // --- ALL HOOKS (useMemo) MUST STAY ABOVE ANY EARLY RETURN ---
+  const usageMap = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const m of teamDraft) {
+      if (m.image?.trim()) {
+        const arr = map.get(m.image) || [];
+        arr.push(`Member: ${m.name}`);
+        map.set(m.image, arr);
+      }
+    }
+    for (const ev of eventsDraft) {
+      if (ev.image?.trim()) {
+        const arr = map.get(ev.image) || [];
+        arr.push(`Event: ${ev.title}`);
+        map.set(ev.image, arr);
+      }
+    }
+    return map;
+  }, [teamDraft, eventsDraft]);
+
+  const knownVenues = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          eventsDraft
+            .map((e) => (e.venue || e.location || "").trim())
+            .filter(Boolean)
+        )
+      ),
+    [eventsDraft]
+  );
+
+  const knownRoles = useMemo(
+    () => Array.from(new Set(teamDraft.map((m) => m.role.trim()).filter(Boolean))),
+    [teamDraft]
+  );
+
+  const visibleEvents = useMemo(() => {
+    const filtered = eventsDraft.filter((ev) => {
+      const matchFilter =
+        eventFilter === "all" ||
+        (eventFilter === "draft"
+          ? Boolean(ev.isDraft)
+          : eventFilter === "upcoming"
+          ? !ev.isPast && !ev.isDraft
+          : ev.isPast && !ev.isDraft);
+      const matchType =
+        eventTypeFilter === "All" ||
+        ev.type.toLowerCase() === eventTypeFilter.toLowerCase();
+      const q = eventSearch.trim().toLowerCase();
+      const matchQuery =
+        !q ||
+        ev.title.toLowerCase().includes(q) ||
+        ev.type.toLowerCase().includes(q) ||
+        (ev.venue || "").toLowerCase().includes(q);
+      return matchFilter && matchType && matchQuery;
+    });
+
+    if (eventSort === "custom") return filtered;
+    const copy = [...filtered];
+    if (eventSort === "date_desc") copy.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+    if (eventSort === "date_asc") copy.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+    if (eventSort === "registered_desc")
+      copy.sort((a, b) => (b.registered || 0) - (a.registered || 0));
+    if (eventSort === "title_asc") copy.sort((a, b) => a.title.localeCompare(b.title));
+    return copy;
+  }, [eventsDraft, eventFilter, eventTypeFilter, eventSearch, eventSort]);
+
+  const visibleTeam = useMemo(() => {
+    const filtered = teamDraft.filter((m) => {
+      const matchGen =
+        teamGenFilter === "all" ||
+        (teamGenFilter === "missing_photo"
+          ? !m.image?.trim()
+          : teamGenFilter === "leads"
+          ? Boolean(m.isLead)
+          : m.generation === teamGenFilter);
+      const q = teamSearch.trim().toLowerCase();
+      const matchQuery =
+        !q || m.name.toLowerCase().includes(q) || m.role.toLowerCase().includes(q);
+      return matchGen && matchQuery;
+    });
+
+    if (teamSort === "custom") return filtered;
+    const copy = [...filtered];
+    if (teamSort === "name_asc") copy.sort((a, b) => a.name.localeCompare(b.name));
+    if (teamSort === "role_asc") copy.sort((a, b) => a.role.localeCompare(b.role));
+    if (teamSort === "gen_desc") copy.sort((a, b) => b.generation - a.generation);
+    return copy;
+  }, [teamDraft, teamGenFilter, teamSearch, teamSort]);
+
+  const activeFolderMedia = useMemo(() => {
+    const listItems = allMedia[mediaFolder].filter((item) => {
+      const q = mediaSearch.trim().toLowerCase();
+      const matchQuery = !q || item.pathname.toLowerCase().includes(q);
+      const usedBy = usageMap.get(item.url) || [];
+      const matchUnused = !showUnusedOnly || usedBy.length === 0;
+      const matchExt =
+        mediaExtFilter === "all" || getFileExt(item.pathname) === mediaExtFilter;
+      return matchQuery && matchUnused && matchExt;
+    });
+    const copy = [...listItems];
+    if (mediaSort === "newest")
+      copy.sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
+    if (mediaSort === "oldest")
+      copy.sort((a, b) => new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime());
+    if (mediaSort === "largest") copy.sort((a, b) => b.size - a.size);
+    if (mediaSort === "smallest") copy.sort((a, b) => a.size - b.size);
+    if (mediaSort === "name_asc") copy.sort((a, b) => a.pathname.localeCompare(b.pathname));
+    return copy;
+  }, [allMedia, mediaFolder, mediaSearch, mediaSort, mediaExtFilter, showUnusedOnly, usageMap]);
+
+  const unusedMediaStats = useMemo(() => {
+    const list = allMedia[mediaFolder].filter((i) => (usageMap.get(i.url) || []).length === 0);
+    return {
+      count: list.length,
+      bytes: list.reduce((sum, i) => sum + i.size, 0),
+    };
+  }, [allMedia, mediaFolder, usageMap]);
+
+  // --- Helper actions ---
   const uploadToBlob = async (
     rawFile: File,
     category: MediaFolder,
@@ -724,25 +1035,6 @@ export default function AdminCMSPage() {
     }
   };
 
-  const usageMap = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const m of teamDraft) {
-      if (m.image?.trim()) {
-        const arr = map.get(m.image) || [];
-        arr.push(`Member: ${m.name}`);
-        map.set(m.image, arr);
-      }
-    }
-    for (const ev of eventsDraft) {
-      if (ev.image?.trim()) {
-        const arr = map.get(ev.image) || [];
-        arr.push(`Event: ${ev.title}`);
-        map.set(ev.image, arr);
-      }
-    }
-    return map;
-  }, [teamDraft, eventsDraft]);
-
   const handleAssignFromLibrary = (
     url: string,
     targetType: "team" | "events",
@@ -791,7 +1083,7 @@ export default function AdminCMSPage() {
       await navigator.clipboard.writeText(text);
       setCopiedUrl(text);
       pushToast("ok", label);
-      setTimeout(() => setCopiedUrl(null), 1500);
+      window.setTimeout(() => setCopiedUrl(null), 1500);
     } catch {
       pushToast("err", "Clipboard blocked by browser.");
     }
@@ -806,7 +1098,6 @@ export default function AdminCMSPage() {
     return copy;
   };
 
-  // Exports
   const handleExportBackup = () => {
     const payload = {
       exportedAt: new Date().toISOString(),
@@ -829,6 +1120,15 @@ export default function AdminCMSPage() {
     pushToast("ok", `Exported elite-club-backup-${dateStr}.json`);
   };
 
+  const handleExportSectionJson = (section: string, data: unknown) => {
+    downloadFile(
+      `elite-club-${section}-${new Date().toISOString().slice(0, 10)}.json`,
+      JSON.stringify({ [section]: data }, null, 2),
+      "application/json"
+    );
+    pushToast("ok", `Exported ${section}.json`);
+  };
+
   const handleExportTeamCsv = () => {
     const headers = ["Name", "Role", "Generation", "Year", "Leadership", "Has Photo", "Bio"];
     const rows = teamDraft.map((m) => [
@@ -846,7 +1146,17 @@ export default function AdminCMSPage() {
   };
 
   const handleExportEventsCsv = () => {
-    const headers = ["Title", "Type", "Status", "Date", "Time", "Venue", "Registered", "Spots", "Registration Link"];
+    const headers = [
+      "Title",
+      "Type",
+      "Status",
+      "Date",
+      "Time",
+      "Venue",
+      "Registered",
+      "Spots",
+      "Registration Link",
+    ];
     const rows = eventsDraft.map((ev) => [
       ev.title,
       ev.type,
@@ -863,6 +1173,30 @@ export default function AdminCMSPage() {
     pushToast("ok", "Exported events CSV.");
   };
 
+  const handleExportPartnersCsv = () => {
+    const headers = ["Name", "Tier", "Logo URL", "Website"];
+    const rows = sponsorsDraft.map((s) => [s.name, s.tier, s.logo || "", s.website || ""]);
+    const csv = [headers, ...rows].map((r) => r.map(toCsvCell).join(",")).join("\n");
+    downloadFile(
+      `elite-club-partners-${new Date().toISOString().slice(0, 10)}.csv`,
+      csv,
+      "text/csv"
+    );
+    pushToast("ok", "Exported partners CSV.");
+  };
+
+  const handleExportLogCsv = () => {
+    const headers = ["Timestamp", "Section", "Action"];
+    const rows = site.activityLog.map((l) => [l.at, l.section, l.action]);
+    const csv = [headers, ...rows].map((r) => r.map(toCsvCell).join(",")).join("\n");
+    downloadFile(
+      `elite-club-activity-${new Date().toISOString().slice(0, 10)}.csv`,
+      csv,
+      "text/csv"
+    );
+    pushToast("ok", "Exported activity log CSV.");
+  };
+
   const handleBackupFilePick = async (file: File) => {
     try {
       const text = await file.text();
@@ -875,8 +1209,10 @@ export default function AdminCMSPage() {
       if (Array.isArray(parsed.features)) summary.push(`${parsed.features.length} tracks`);
       if (Array.isArray(parsed.techStack)) summary.push(`${parsed.techStack.length} tech pills`);
       if (parsed.siteInfo && typeof parsed.siteInfo === "object") summary.push("Club Info");
-      if (parsed.announcement && typeof parsed.announcement === "object") summary.push("Announcement Banner");
-      if (parsed.maintenance && typeof parsed.maintenance === "object") summary.push("Maintenance Mode");
+      if (parsed.announcement && typeof parsed.announcement === "object")
+        summary.push("Announcement Banner");
+      if (parsed.maintenance && typeof parsed.maintenance === "object")
+        summary.push("Maintenance Mode");
       if (summary.length === 0) {
         pushToast("err", "No valid CMS sections found in this JSON file.");
         return;
@@ -919,7 +1255,6 @@ export default function AdminCMSPage() {
     }
   };
 
-  // Bulk Paste Member Importer ("Name, Role, Year, Gen")
   const handleBulkPasteMembers = () => {
     const lines = bulkImportText
       .split("\n")
@@ -958,7 +1293,6 @@ export default function AdminCMSPage() {
     });
   };
 
-  // Auto-archive past-dated events
   const handleAutoArchivePast = () => {
     const today = new Date().toISOString().slice(0, 10);
     let count = 0;
@@ -974,13 +1308,15 @@ export default function AdminCMSPage() {
       pushToast("info", "No past-dated upcoming events to archive.");
       return;
     }
-    void optimisticSave("events", next, prev, `Archived ${count} past event${count > 1 ? "s" : ""}`, {
-      applyLocal: setEventsDraft,
-      allowUndo: true,
-    });
+    void optimisticSave(
+      "events",
+      next,
+      prev,
+      `Archived ${count} past event${count > 1 ? "s" : ""}`,
+      { applyLocal: setEventsDraft, allowUndo: true }
+    );
   };
 
-  // Clear Activity Log
   const handleClearLog = async () => {
     if (!adminKey || !window.confirm("Clear all activity log history?")) return;
     site.patchSection("activityLog", []);
@@ -1063,6 +1399,7 @@ export default function AdminCMSPage() {
   const eventsBytes = allMedia.events.reduce((a, b) => a + b.size, 0);
   const teamBytes = allMedia.team.reduce((a, b) => a + b.size, 0);
   const totalMediaCount = allMedia.events.length + allMedia.team.length;
+  const bannerExpiry = getExpiryStatus(bannerDraft.expiresAt, nowMs);
 
   const navItems: {
     id: SectionTab;
@@ -1083,76 +1420,6 @@ export default function AdminCMSPage() {
     { id: "backup", label: "Backup", icon: FaDatabase },
   ];
 
-  // Filtered + sorted Events
-  const visibleEvents = useMemo(() => {
-    const filtered = eventsDraft.filter((ev) => {
-      const matchFilter =
-        eventFilter === "all" ||
-        (eventFilter === "draft"
-          ? Boolean(ev.isDraft)
-          : eventFilter === "upcoming"
-          ? !ev.isPast && !ev.isDraft
-          : ev.isPast && !ev.isDraft);
-      const q = eventSearch.trim().toLowerCase();
-      const matchQuery =
-        !q ||
-        ev.title.toLowerCase().includes(q) ||
-        ev.type.toLowerCase().includes(q) ||
-        (ev.venue || "").toLowerCase().includes(q);
-      return matchFilter && matchQuery;
-    });
-
-    if (eventSort === "custom") return filtered;
-    const copy = [...filtered];
-    if (eventSort === "date_desc") copy.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    if (eventSort === "date_asc") copy.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
-    if (eventSort === "registered_desc") copy.sort((a, b) => (b.registered || 0) - (a.registered || 0));
-    if (eventSort === "title_asc") copy.sort((a, b) => a.title.localeCompare(b.title));
-    return copy;
-  }, [eventsDraft, eventFilter, eventSearch, eventSort]);
-
-  // Filtered + sorted Team
-  const visibleTeam = useMemo(() => {
-    const filtered = teamDraft.filter((m) => {
-      const matchGen =
-        teamGenFilter === "all" ||
-        (teamGenFilter === "missing_photo"
-          ? !m.image?.trim()
-          : teamGenFilter === "leads"
-          ? Boolean(m.isLead)
-          : m.generation === teamGenFilter);
-      const q = teamSearch.trim().toLowerCase();
-      const matchQuery =
-        !q || m.name.toLowerCase().includes(q) || m.role.toLowerCase().includes(q);
-      return matchGen && matchQuery;
-    });
-
-    if (teamSort === "custom") return filtered;
-    const copy = [...filtered];
-    if (teamSort === "name_asc") copy.sort((a, b) => a.name.localeCompare(b.name));
-    if (teamSort === "role_asc") copy.sort((a, b) => a.role.localeCompare(b.role));
-    if (teamSort === "gen_desc") copy.sort((a, b) => b.generation - a.generation);
-    return copy;
-  }, [teamDraft, teamGenFilter, teamSearch, teamSort]);
-
-  // Filtered + sorted Media
-  const activeFolderMedia = useMemo(() => {
-    const listItems = allMedia[mediaFolder].filter((item) => {
-      const q = mediaSearch.trim().toLowerCase();
-      const matchQuery = !q || item.pathname.toLowerCase().includes(q);
-      const usedBy = usageMap.get(item.url) || [];
-      const matchUnused = !showUnusedOnly || usedBy.length === 0;
-      return matchQuery && matchUnused;
-    });
-    const copy = [...listItems];
-    if (mediaSort === "newest") copy.sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
-    if (mediaSort === "oldest") copy.sort((a, b) => new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime());
-    if (mediaSort === "largest") copy.sort((a, b) => b.size - a.size);
-    if (mediaSort === "smallest") copy.sort((a, b) => a.size - b.size);
-    if (mediaSort === "name_asc") copy.sort((a, b) => a.pathname.localeCompare(b.pathname));
-    return copy;
-  }, [allMedia, mediaFolder, mediaSearch, mediaSort, showUnusedOnly, usageMap]);
-
   const filteredFaqs = faqsDraft.filter((f) => {
     const q = faqSearch.trim().toLowerCase();
     return !q || f.question.toLowerCase().includes(q) || f.answer.toLowerCase().includes(q);
@@ -1168,44 +1435,97 @@ export default function AdminCMSPage() {
   });
 
   const qjQuery = quickJumpQuery.trim().toLowerCase();
-  const qjEvents = eventsDraft.filter((e) => !qjQuery || e.title.toLowerCase().includes(qjQuery)).slice(0, 5);
-  const qjTeam = teamDraft.filter((m) => !qjQuery || m.name.toLowerCase().includes(qjQuery) || m.role.toLowerCase().includes(qjQuery)).slice(0, 5);
+  const qjEvents = eventsDraft
+    .filter((e) => !qjQuery || e.title.toLowerCase().includes(qjQuery))
+    .slice(0, 5);
+  const qjTeam = teamDraft
+    .filter(
+      (m) =>
+        !qjQuery ||
+        m.name.toLowerCase().includes(qjQuery) ||
+        m.role.toLowerCase().includes(qjQuery)
+    )
+    .slice(0, 5);
   const BannerPreviewIcon = BANNER_ICONS[bannerDraft.icon || "bullhorn"] || FaBullhorn;
 
   const isCurrentTabDirty = Boolean(dirtyTabs[tab]);
+  const allVisibleEventsSelected =
+    visibleEvents.length > 0 && visibleEvents.every((e) => selectedEventIds.includes(e.id));
+  const allVisibleTeamSelected =
+    visibleTeam.length > 0 && visibleTeam.every((m) => selectedTeamIds.includes(m.id));
+  const allVisibleMediaSelected =
+    activeFolderMedia.length > 0 &&
+    activeFolderMedia.every((i) => selectedMediaUrls.includes(i.url));
+  const hasEventFilters =
+    Boolean(eventSearch.trim()) ||
+    eventFilter !== "all" ||
+    eventTypeFilter !== "All" ||
+    eventSort !== "custom";
+  const hasTeamFilters =
+    Boolean(teamSearch.trim()) || teamGenFilter !== 2 || teamSort !== "custom";
+  const hasMediaFilters =
+    Boolean(mediaSearch.trim()) ||
+    mediaExtFilter !== "all" ||
+    showUnusedOnly ||
+    mediaSort !== "newest";
 
   return (
     <main className="min-h-screen bg-[#F4F7FC] crav-grain pt-24 pb-28 px-4">
       <div className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-6 items-start">
         {/* Sidebar */}
-        <aside className="w-full lg:w-64 shrink-0 bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-3 lg:sticky lg:top-24">
-          <div className="px-3 py-2 mb-2 border-b-2 border-[#091529]/10 flex items-center justify-between gap-2">
-            <div>
-              <h1 className="font-display text-2xl uppercase text-[#091529] leading-none tracking-wide">
-                Elite <span className="text-[#1246B5]">Admin</span>
-              </h1>
-              <p className="text-[11px] font-semibold mt-0.5 flex items-center gap-1.5">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    syncState === "syncing"
-                      ? "bg-[#F2A900] animate-pulse"
+        <aside
+          className={`w-full shrink-0 bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-3 lg:sticky lg:top-24 transition-all ${
+            sidebarCompact ? "lg:w-20" : "lg:w-64"
+          }`}
+        >
+          <div className="px-2 py-2 mb-2 border-b-2 border-[#091529]/10 flex items-center justify-between gap-2">
+            {!sidebarCompact && (
+              <div className="min-w-0">
+                <h1 className="font-display text-2xl uppercase text-[#091529] leading-none tracking-wide truncate">
+                  Elite <span className="text-[#1246B5]">Admin</span>
+                </h1>
+                <p className="text-[11px] font-semibold mt-0.5 flex items-center gap-1.5">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      syncState === "syncing"
+                        ? "bg-[#F2A900] animate-pulse"
+                        : syncState === "error"
+                        ? "bg-red-500"
+                        : "bg-[#0E7C94]"
+                    }`}
+                  />
+                  <span className="text-[#43526B]">
+                    {syncState === "syncing"
+                      ? "Syncing..."
                       : syncState === "error"
-                      ? "bg-red-500"
-                      : "bg-[#0E7C94]"
-                  }`}
-                />
-                <span className="text-[#43526B]">
-                  {syncState === "syncing" ? "Syncing..." : syncState === "error" ? "Sync error" : "All saved"}
-                </span>
-              </p>
+                      ? "Sync error"
+                      : "All saved"}
+                  </span>
+                </p>
+              </div>
+            )}
+            <div className="flex items-center gap-1">
+              {!sidebarCompact && (
+                <button
+                  onClick={() => setQuickJumpOpen(true)}
+                  title="Quick jump (Ctrl+K)"
+                  className="px-2 py-1 rounded-lg border-2 border-[#091529]/20 bg-[#F4F7FC] text-[10px] font-extrabold text-[#091529] hover:border-[#1246B5] cursor-pointer"
+                >
+                  ⌘K
+                </button>
+              )}
+              <button
+                onClick={() => setSidebarCompact((c) => !c)}
+                title={sidebarCompact ? "Expand sidebar" : "Collapse sidebar"}
+                className="hidden lg:inline-flex p-1.5 rounded-lg border-2 border-[#091529]/15 bg-[#F4F7FC] text-[#091529] hover:border-[#1246B5] cursor-pointer"
+              >
+                {sidebarCompact ? (
+                  <FaChevronRight className="w-3 h-3" />
+                ) : (
+                  <FaChevronLeft className="w-3 h-3" />
+                )}
+              </button>
             </div>
-            <button
-              onClick={() => setQuickJumpOpen(true)}
-              title="Quick jump (Ctrl+K)"
-              className="px-2 py-1 rounded-lg border-2 border-[#091529]/20 bg-[#F4F7FC] text-[10px] font-extrabold text-[#091529] hover:border-[#1246B5] cursor-pointer"
-            >
-              ⌘K
-            </button>
           </div>
 
           <nav className="flex lg:flex-col gap-1 overflow-x-auto pb-1 lg:pb-0">
@@ -1216,21 +1536,24 @@ export default function AdminCMSPage() {
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id)}
+                  title={item.label}
                   className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
                     active
                       ? "bg-[#1246B5] text-[#F4F7FC] border-2 border-[#091529] shadow-[2px_2px_0px_0px_#091529]"
                       : "text-[#091529] border-2 border-transparent hover:bg-[#E4ECFA]"
-                  }`}
+                  } ${sidebarCompact ? "lg:justify-center lg:px-2" : ""}`}
                 >
                   <span className="flex items-center gap-2.5">
                     <Icon className="w-3.5 h-3.5 shrink-0" />
-                    {item.label}
+                    {!sidebarCompact && item.label}
                     {item.dirty && <span className="w-2 h-2 rounded-full bg-[#F2A900]" />}
                   </span>
-                  {item.count !== undefined && (
+                  {!sidebarCompact && item.count !== undefined && (
                     <span
                       className={`text-[10px] px-1.5 py-0.5 rounded-md ${
-                        active ? "bg-[#F2A900] text-[#091529] font-extrabold" : "bg-[#E4ECFA] text-[#1D2F4F] font-bold"
+                        active
+                          ? "bg-[#F2A900] text-[#091529] font-extrabold"
+                          : "bg-[#E4ECFA] text-[#1D2F4F] font-bold"
                       }`}
                     >
                       {item.count}
@@ -1242,26 +1565,31 @@ export default function AdminCMSPage() {
           </nav>
 
           <div className="mt-3 pt-3 border-t-2 border-[#091529]/10 space-y-2">
-            <div className="px-3 flex flex-wrap gap-2 text-[11px] font-bold text-[#43526B]">
-              <a href="/" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
-                Home
-              </a>
-              <a href="/events" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
-                Events
-              </a>
-              <a href="/team" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
-                Team
-              </a>
-              <a href="/contact" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
-                Contact
-              </a>
-            </div>
+            {!sidebarCompact && (
+              <div className="px-3 flex flex-wrap gap-2 text-[11px] font-bold text-[#43526B]">
+                <a href="/" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
+                  Home
+                </a>
+                <a href="/events" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
+                  Events
+                </a>
+                <a href="/team" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
+                  Team
+                </a>
+                <a href="/contact" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
+                  Contact
+                </a>
+              </div>
+            )}
             <button
               onClick={handleSignOut}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider text-[#43526B] hover:bg-[#E4ECFA] cursor-pointer"
+              title="Sign out"
+              className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider text-[#43526B] hover:bg-[#E4ECFA] cursor-pointer ${
+                sidebarCompact ? "lg:justify-center" : ""
+              }`}
             >
               <FaSignOutAlt className="w-3.5 h-3.5" />
-              Sign out
+              {!sidebarCompact && "Sign out"}
             </button>
           </div>
         </aside>
@@ -1277,7 +1605,19 @@ export default function AdminCMSPage() {
                     Club <span className="text-[#1246B5]">Control Center</span>
                   </h2>
                   <p className="text-xs sm:text-sm text-[#43526B] mt-1 font-medium">
-                    Instant optimistic saves · <kbd className="px-1.5 py-0.5 rounded bg-[#E4ECFA] border border-[#091529]/20 text-[11px] font-bold">⌘K</kbd> command palette · <kbd className="px-1.5 py-0.5 rounded bg-[#E4ECFA] border border-[#091529]/20 text-[11px] font-bold">⌘Z</kbd> undo deletes · <kbd className="px-1.5 py-0.5 rounded bg-[#E4ECFA] border border-[#091529]/20 text-[11px] font-bold">⌘S</kbd> save forms
+                    Instant optimistic saves ·{" "}
+                    <kbd className="px-1.5 py-0.5 rounded bg-[#E4ECFA] border border-[#091529]/20 text-[11px] font-bold">
+                      ⌘K
+                    </kbd>{" "}
+                    command palette ·{" "}
+                    <kbd className="px-1.5 py-0.5 rounded bg-[#E4ECFA] border border-[#091529]/20 text-[11px] font-bold">
+                      ⌘Z
+                    </kbd>{" "}
+                    undo ·{" "}
+                    <kbd className="px-1.5 py-0.5 rounded bg-[#E4ECFA] border border-[#091529]/20 text-[11px] font-bold">
+                      ⌘S
+                    </kbd>{" "}
+                    save
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -1335,7 +1675,6 @@ export default function AdminCMSPage() {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                {/* Health Checks */}
                 <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-5 space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="font-display text-2xl uppercase text-[#091529] flex items-center gap-2">
@@ -1358,7 +1697,13 @@ export default function AdminCMSPage() {
                       className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F4F7FC] hover:bg-[#E4ECFA] border-2 border-[#091529]/15 text-xs font-bold cursor-pointer"
                     >
                       <span>Members missing photos</span>
-                      <span className={`px-2 py-0.5 rounded-full ${membersMissingPhoto > 0 ? "bg-[#F2A900] text-[#091529]" : "bg-[#E0F5F9] text-[#0E7C94]"}`}>
+                      <span
+                        className={`px-2 py-0.5 rounded-full ${
+                          membersMissingPhoto > 0
+                            ? "bg-[#F2A900] text-[#091529]"
+                            : "bg-[#E0F5F9] text-[#0E7C94]"
+                        }`}
+                      >
                         {membersMissingPhoto}
                       </span>
                     </button>
@@ -1370,7 +1715,13 @@ export default function AdminCMSPage() {
                       className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F4F7FC] hover:bg-[#E4ECFA] border-2 border-[#091529]/15 text-xs font-bold cursor-pointer"
                     >
                       <span>Events missing posters</span>
-                      <span className={`px-2 py-0.5 rounded-full ${eventsMissingPoster > 0 ? "bg-[#F2A900] text-[#091529]" : "bg-[#E0F5F9] text-[#0E7C94]"}`}>
+                      <span
+                        className={`px-2 py-0.5 rounded-full ${
+                          eventsMissingPoster > 0
+                            ? "bg-[#F2A900] text-[#091529]"
+                            : "bg-[#E0F5F9] text-[#0E7C94]"
+                        }`}
+                      >
                         {eventsMissingPoster}
                       </span>
                     </button>
@@ -1382,28 +1733,55 @@ export default function AdminCMSPage() {
                       className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F4F7FC] hover:bg-[#E4ECFA] border-2 border-[#091529]/15 text-xs font-bold cursor-pointer"
                     >
                       <span>Upcoming events missing form link</span>
-                      <span className={`px-2 py-0.5 rounded-full ${eventsMissingLink > 0 ? "bg-[#F2A900] text-[#091529]" : "bg-[#E0F5F9] text-[#0E7C94]"}`}>
+                      <span
+                        className={`px-2 py-0.5 rounded-full ${
+                          eventsMissingLink > 0
+                            ? "bg-[#F2A900] text-[#091529]"
+                            : "bg-[#E0F5F9] text-[#0E7C94]"
+                        }`}
+                      >
                         {eventsMissingLink}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setShowUnusedOnly(true);
+                        setTab("media");
+                      }}
+                      className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F4F7FC] hover:bg-[#E4ECFA] border-2 border-[#091529]/15 text-xs font-bold cursor-pointer"
+                    >
+                      <span>Unused media in {mediaFolder}/</span>
+                      <span className="px-2 py-0.5 rounded-full bg-[#E4ECFA] text-[#1246B5]">
+                        {unusedMediaStats.count} ({formatBytes(unusedMediaStats.bytes)})
                       </span>
                     </button>
                   </div>
                 </div>
 
-                {/* Activity Log */}
                 <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-display text-2xl uppercase text-[#091529] flex items-center gap-2">
                       <FaHistory className="w-4 h-4 text-[#1246B5]" />
                       Activity Log
                     </h3>
-                    {site.activityLog.length > 0 && (
-                      <button
-                        onClick={() => void handleClearLog()}
-                        className="text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
-                      >
-                        Clear
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {site.activityLog.length > 0 && (
+                        <>
+                          <button
+                            onClick={handleExportLogCsv}
+                            className="text-[11px] font-bold text-[#1246B5] hover:underline cursor-pointer"
+                          >
+                            CSV
+                          </button>
+                          <button
+                            onClick={() => void handleClearLog()}
+                            className="text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                   <input
                     type="text"
@@ -1416,9 +1794,14 @@ export default function AdminCMSPage() {
                     <p className="text-xs text-[#43526B] py-4">No activity recorded yet.</p>
                   ) : (
                     <div className="max-h-48 overflow-y-auto divide-y divide-[#091529]/10">
-                      {filteredLog.slice(0, 15).map((entry) => (
-                        <div key={entry.id} className="py-2 flex items-center justify-between gap-3 text-xs">
-                          <span className="text-[#091529] font-semibold truncate">{entry.action}</span>
+                      {filteredLog.slice(0, 20).map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="py-2 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <span className="text-[#091529] font-semibold truncate">
+                            {entry.action}
+                          </span>
                           <span className="text-[10px] text-[#43526B] shrink-0 font-medium">
                             {new Date(entry.at).toLocaleString([], {
                               month: "short",
@@ -1445,7 +1828,7 @@ export default function AdminCMSPage() {
                     Events <span className="text-[#1246B5]">Manager</span>
                   </h2>
                   <p className="text-xs text-[#43526B] mt-1">
-                    Instant delete with Undo, live headcount +/−, .ics invites &amp; WhatsApp promo copy.
+                    Instant delete with Undo, inline title edits, live fill bars, .ics invites &amp; promo copy.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -1477,7 +1860,11 @@ export default function AdminCMSPage() {
                           return null;
                         }
                       })();
-                      if (savedDraft && !eventsDraft.some((e) => e.id === savedDraft.id) && window.confirm(`Resume unsaved draft "${savedDraft.title}"?`)) {
+                      if (
+                        savedDraft &&
+                        !eventsDraft.some((e) => e.id === savedDraft.id) &&
+                        window.confirm(`Resume unsaved draft "${savedDraft.title}"?`)
+                      ) {
                         setEditingEvent(savedDraft);
                         return;
                       }
@@ -1508,7 +1895,9 @@ export default function AdminCMSPage() {
                 <div className="bg-white border-2 border-[#1246B5] rounded-3xl shadow-[6px_6px_0px_0px_#091529] p-6 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="font-display text-2xl uppercase text-[#091529]">
-                      {eventsDraft.some((e) => e.id === editingEvent.id) ? "Edit Event" : "New Event"}
+                      {eventsDraft.some((e) => e.id === editingEvent.id)
+                        ? "Edit Event"
+                        : "New Event"}
                     </h3>
                     <button
                       onClick={() => {
@@ -1527,7 +1916,9 @@ export default function AdminCMSPage() {
                       <input
                         type="text"
                         value={editingEvent.title}
-                        onChange={(e) => setEditingEvent({ ...editingEvent, title: e.target.value })}
+                        onChange={(e) =>
+                          setEditingEvent({ ...editingEvent, title: e.target.value })
+                        }
                         className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
                       />
                     </div>
@@ -1535,11 +1926,15 @@ export default function AdminCMSPage() {
                       <label className="block text-xs font-bold text-[#091529] mb-1">Type</label>
                       <select
                         value={editingEvent.type}
-                        onChange={(e) => setEditingEvent({ ...editingEvent, type: e.target.value })}
+                        onChange={(e) =>
+                          setEditingEvent({ ...editingEvent, type: e.target.value })
+                        }
                         className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm bg-white"
                       >
                         {EVENT_TYPES.map((t) => (
-                          <option key={t} value={t}>{t}</option>
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
                         ))}
                       </select>
                     </div>
@@ -1548,7 +1943,9 @@ export default function AdminCMSPage() {
                       <input
                         type="date"
                         value={editingEvent.date}
-                        onChange={(e) => setEditingEvent({ ...editingEvent, date: e.target.value })}
+                        onChange={(e) =>
+                          setEditingEvent({ ...editingEvent, date: e.target.value })
+                        }
                         className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
                       />
                     </div>
@@ -1557,18 +1954,40 @@ export default function AdminCMSPage() {
                       <input
                         type="text"
                         value={editingEvent.time}
-                        onChange={(e) => setEditingEvent({ ...editingEvent, time: e.target.value })}
+                        onChange={(e) =>
+                          setEditingEvent({ ...editingEvent, time: e.target.value })
+                        }
                         className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
                       />
+                      <div className="flex flex-wrap gap-1.5 mt-1.5">
+                        {TIME_PRESETS.map((p) => (
+                          <button
+                            key={p.label}
+                            type="button"
+                            onClick={() => setEditingEvent({ ...editingEvent, time: p.value })}
+                            className="px-2 py-0.5 rounded-full bg-[#E4ECFA] text-[10px] font-bold text-[#1246B5] hover:bg-[#1246B5] hover:text-white cursor-pointer"
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-[#091529] mb-1">Venue *</label>
                       <input
                         type="text"
+                        list="venue-suggestions"
                         value={editingEvent.venue || ""}
-                        onChange={(e) => setEditingEvent({ ...editingEvent, venue: e.target.value })}
+                        onChange={(e) =>
+                          setEditingEvent({ ...editingEvent, venue: e.target.value })
+                        }
                         className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
                       />
+                      <datalist id="venue-suggestions">
+                        {knownVenues.map((v) => (
+                          <option key={v} value={v} />
+                        ))}
+                      </datalist>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
@@ -1576,16 +1995,25 @@ export default function AdminCMSPage() {
                         <input
                           type="number"
                           value={editingEvent.spots ?? 60}
-                          onChange={(e) => setEditingEvent({ ...editingEvent, spots: Number(e.target.value) })}
+                          onChange={(e) =>
+                            setEditingEvent({ ...editingEvent, spots: Number(e.target.value) })
+                          }
                           className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-[#091529] mb-1">Registered</label>
+                        <label className="block text-xs font-bold text-[#091529] mb-1">
+                          Registered
+                        </label>
                         <input
                           type="number"
                           value={editingEvent.registered}
-                          onChange={(e) => setEditingEvent({ ...editingEvent, registered: Number(e.target.value) })}
+                          onChange={(e) =>
+                            setEditingEvent({
+                              ...editingEvent,
+                              registered: Number(e.target.value),
+                            })
+                          }
                           className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
                         />
                       </div>
@@ -1593,28 +2021,45 @@ export default function AdminCMSPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-[#091529] mb-1">Registration Link</label>
+                    <label className="block text-xs font-bold text-[#091529] mb-1">
+                      Registration Link
+                    </label>
                     <input
                       type="url"
-                      value={editingEvent.registrationLink === "#" ? "" : editingEvent.registrationLink || ""}
-                      onChange={(e) => setEditingEvent({ ...editingEvent, registrationLink: e.target.value })}
+                      value={
+                        editingEvent.registrationLink === "#"
+                          ? ""
+                          : editingEvent.registrationLink || ""
+                      }
+                      onChange={(e) =>
+                        setEditingEvent({ ...editingEvent, registrationLink: e.target.value })
+                      }
                       className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
                       placeholder="https://forms.gle/..."
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-[#091529] mb-1">Description</label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-bold text-[#091529]">Description</label>
+                      <span className="text-[10px] font-bold text-[#43526B]">
+                        {(editingEvent.description || "").length} chars
+                      </span>
+                    </div>
                     <textarea
                       rows={3}
                       value={editingEvent.description}
-                      onChange={(e) => setEditingEvent({ ...editingEvent, description: e.target.value })}
+                      onChange={(e) =>
+                        setEditingEvent({ ...editingEvent, description: e.target.value })
+                      }
                       className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-[#091529] mb-1">Event Poster</label>
+                    <label className="block text-xs font-bold text-[#091529] mb-1">
+                      Event Poster
+                    </label>
                     <div className="flex flex-wrap items-center gap-2">
                       <input
                         ref={eventFileRef}
@@ -1625,7 +2070,8 @@ export default function AdminCMSPage() {
                           const f = e.target.files?.[0];
                           if (!f) return;
                           const url = await uploadToBlob(f, "events", editingEvent.title);
-                          if (url) setEditingEvent((prev) => (prev ? { ...prev, image: url } : null));
+                          if (url)
+                            setEditingEvent((prev) => (prev ? { ...prev, image: url } : null));
                         }}
                       />
                       <button
@@ -1674,7 +2120,9 @@ export default function AdminCMSPage() {
                       <input
                         type="checkbox"
                         checked={editingEvent.isPast}
-                        onChange={(e) => setEditingEvent({ ...editingEvent, isPast: e.target.checked })}
+                        onChange={(e) =>
+                          setEditingEvent({ ...editingEvent, isPast: e.target.checked })
+                        }
                       />
                       Past event
                     </label>
@@ -1682,7 +2130,9 @@ export default function AdminCMSPage() {
                       <input
                         type="checkbox"
                         checked={Boolean(editingEvent.isDraft)}
-                        onChange={(e) => setEditingEvent({ ...editingEvent, isDraft: e.target.checked })}
+                        onChange={(e) =>
+                          setEditingEvent({ ...editingEvent, isDraft: e.target.checked })
+                        }
                       />
                       Save as draft
                     </label>
@@ -1728,10 +2178,13 @@ export default function AdminCMSPage() {
                           selectedEventIds.includes(e.id) ? { ...e, isDraft: false } : e
                         );
                         setSelectedEventIds([]);
-                        void optimisticSave("events", next, prev, `Published ${selectedEventIds.length} events`, {
-                          applyLocal: setEventsDraft,
-                          allowUndo: true,
-                        });
+                        void optimisticSave(
+                          "events",
+                          next,
+                          prev,
+                          `Published ${selectedEventIds.length} events`,
+                          { applyLocal: setEventsDraft, allowUndo: true }
+                        );
                       }}
                       className="px-2.5 py-1 rounded-lg bg-[#0E7C94] text-white cursor-pointer"
                     >
@@ -1741,13 +2194,35 @@ export default function AdminCMSPage() {
                       onClick={() => {
                         const prev = eventsDraft;
                         const next = eventsDraft.map((e) =>
+                          selectedEventIds.includes(e.id) ? { ...e, isPast: false } : e
+                        );
+                        setSelectedEventIds([]);
+                        void optimisticSave(
+                          "events",
+                          next,
+                          prev,
+                          `Marked ${selectedEventIds.length} upcoming`,
+                          { applyLocal: setEventsDraft, allowUndo: true }
+                        );
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#1246B5] text-white cursor-pointer"
+                    >
+                      Mark Upcoming
+                    </button>
+                    <button
+                      onClick={() => {
+                        const prev = eventsDraft;
+                        const next = eventsDraft.map((e) =>
                           selectedEventIds.includes(e.id) ? { ...e, isPast: true } : e
                         );
                         setSelectedEventIds([]);
-                        void optimisticSave("events", next, prev, `Marked ${selectedEventIds.length} past`, {
-                          applyLocal: setEventsDraft,
-                          allowUndo: true,
-                        });
+                        void optimisticSave(
+                          "events",
+                          next,
+                          prev,
+                          `Marked ${selectedEventIds.length} past`,
+                          { applyLocal: setEventsDraft, allowUndo: true }
+                        );
                       }}
                       className="px-2.5 py-1 rounded-lg bg-white/15 text-white cursor-pointer"
                     >
@@ -1758,16 +2233,22 @@ export default function AdminCMSPage() {
                         const prev = eventsDraft;
                         const next = eventsDraft.filter((e) => !selectedEventIds.includes(e.id));
                         setSelectedEventIds([]);
-                        void optimisticSave("events", next, prev, `Deleted ${selectedEventIds.length} events`, {
-                          applyLocal: setEventsDraft,
-                          allowUndo: true,
-                        });
+                        void optimisticSave(
+                          "events",
+                          next,
+                          prev,
+                          `Deleted ${selectedEventIds.length} events`,
+                          { applyLocal: setEventsDraft, allowUndo: true }
+                        );
                       }}
                       className="px-2.5 py-1 rounded-lg bg-red-600 text-white cursor-pointer"
                     >
                       Delete
                     </button>
-                    <button onClick={() => setSelectedEventIds([])} className="px-2 text-white/70 cursor-pointer">
+                    <button
+                      onClick={() => setSelectedEventIds([])}
+                      className="px-2 text-white/70 cursor-pointer"
+                    >
                       Clear
                     </button>
                   </div>
@@ -1775,56 +2256,111 @@ export default function AdminCMSPage() {
               )}
 
               <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] overflow-hidden">
-                <div className="p-4 border-b-2 border-[#091529]/10 flex flex-wrap items-center gap-2.5">
-                  <div className="relative flex-1 min-w-[180px]">
-                    <FaSearch className="w-3.5 h-3.5 text-[#43526B] absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={eventSearch}
-                      onChange={(e) => setEventSearch(e.target.value)}
-                      placeholder="Search events..."
-                      className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-sm"
-                    />
-                  </div>
-                  <select
-                    value={eventSort}
-                    onChange={(e) => setEventSort(e.target.value as EventSort)}
-                    className="px-2.5 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-bold"
-                  >
-                    <option value="custom">Custom order</option>
-                    <option value="date_desc">Newest date</option>
-                    <option value="date_asc">Oldest date</option>
-                    <option value="registered_desc">Most registered</option>
-                    <option value="title_asc">Title A–Z</option>
-                  </select>
-                  <div className="flex gap-1">
-                    {(["all", "upcoming", "past", "draft"] as const).map((f) => (
+                <div className="p-4 border-b-2 border-[#091529]/10 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="relative flex-1 min-w-[180px]">
+                      <FaSearch className="w-3.5 h-3.5 text-[#43526B] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={eventSearch}
+                        onChange={(e) => setEventSearch(e.target.value)}
+                        placeholder="Search events..."
+                        className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-sm"
+                      />
+                    </div>
+                    <select
+                      value={eventSort}
+                      onChange={(e) => setEventSort(e.target.value as EventSort)}
+                      className="px-2.5 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-bold"
+                    >
+                      <option value="custom">Custom order</option>
+                      <option value="date_desc">Newest date</option>
+                      <option value="date_asc">Oldest date</option>
+                      <option value="registered_desc">Most registered</option>
+                      <option value="title_asc">Title A–Z</option>
+                    </select>
+                    <div className="flex gap-1">
+                      {(["all", "upcoming", "past", "draft"] as const).map((f) => (
+                        <button
+                          key={f}
+                          onClick={() => setEventFilter(f)}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold capitalize cursor-pointer ${
+                            eventFilter === f
+                              ? "bg-[#091529] text-[#F2A900]"
+                              : "bg-[#E4ECFA] text-[#091529]"
+                          }`}
+                        >
+                          {f}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex border-2 border-[#091529]/20 rounded-lg overflow-hidden">
                       <button
-                        key={f}
-                        onClick={() => setEventFilter(f)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold capitalize cursor-pointer ${
-                          eventFilter === f ? "bg-[#091529] text-[#F2A900]" : "bg-[#E4ECFA] text-[#091529]"
+                        onClick={() => setEventView("cards")}
+                        className={`p-1.5 cursor-pointer ${
+                          eventView === "cards"
+                            ? "bg-[#1246B5] text-white"
+                            : "bg-white text-[#091529]"
                         }`}
+                        title="Card view"
                       >
-                        {f}
+                        <FaTh className="w-3.5 h-3.5" />
                       </button>
-                    ))}
+                      <button
+                        onClick={() => setEventView("table")}
+                        className={`p-1.5 cursor-pointer ${
+                          eventView === "table"
+                            ? "bg-[#1246B5] text-white"
+                            : "bg-white text-[#091529]"
+                        }`}
+                        title="Table view"
+                      >
+                        <FaList className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex border-2 border-[#091529]/20 rounded-lg overflow-hidden">
-                    <button
-                      onClick={() => setEventView("cards")}
-                      className={`p-1.5 cursor-pointer ${eventView === "cards" ? "bg-[#1246B5] text-white" : "bg-white text-[#091529]"}`}
-                      title="Card view"
-                    >
-                      <FaTh className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => setEventView("table")}
-                      className={`p-1.5 cursor-pointer ${eventView === "table" ? "bg-[#1246B5] text-white" : "bg-white text-[#091529]"}`}
-                      title="Table view"
-                    >
-                      <FaList className="w-3.5 h-3.5" />
-                    </button>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#43526B] mr-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={allVisibleEventsSelected}
+                          onChange={(e) =>
+                            setSelectedEventIds(
+                              e.target.checked ? visibleEvents.map((ev) => ev.id) : []
+                            )
+                          }
+                        />
+                        Select all
+                      </label>
+                      {["All", ...EVENT_TYPES].map((t) => (
+                        <button
+                          key={t}
+                          onClick={() => setEventTypeFilter(t)}
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold cursor-pointer ${
+                            eventTypeFilter === t
+                              ? "bg-[#1246B5] text-white"
+                              : "bg-[#F4F7FC] text-[#43526B] hover:bg-[#E4ECFA]"
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                    {hasEventFilters && (
+                      <button
+                        onClick={() => {
+                          setEventSearch("");
+                          setEventFilter("all");
+                          setEventTypeFilter("All");
+                          setEventSort("custom");
+                        }}
+                        className="text-[11px] font-bold text-[#1246B5] hover:underline cursor-pointer"
+                      >
+                        Reset filters
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1835,6 +2371,7 @@ export default function AdminCMSPage() {
                         <tr>
                           <th className="p-3 w-8"></th>
                           <th className="p-3">Title</th>
+                          <th className="p-3">Type</th>
                           <th className="p-3">Date</th>
                           <th className="p-3">Status</th>
                           <th className="p-3">Seats</th>
@@ -1850,25 +2387,44 @@ export default function AdminCMSPage() {
                                 checked={selectedEventIds.includes(ev.id)}
                                 onChange={(e) =>
                                   setSelectedEventIds((p) =>
-                                    e.target.checked ? [...p, ev.id] : p.filter((id) => id !== ev.id)
+                                    e.target.checked
+                                      ? [...p, ev.id]
+                                      : p.filter((id) => id !== ev.id)
                                   )
                                 }
                               />
                             </td>
                             <td className="p-3 font-bold text-[#091529]">{ev.title}</td>
+                            <td className="p-3 text-[#43526B]">{ev.type}</td>
                             <td className="p-3 text-[#43526B]">{ev.date}</td>
                             <td className="p-3">
-                              <span className={`px-2 py-0.5 rounded-full font-bold ${ev.isDraft ? "bg-[#F2A900] text-[#091529]" : ev.isPast ? "bg-[#E4ECFA] text-[#43526B]" : "bg-[#1246B5] text-white"}`}>
+                              <span
+                                className={`px-2 py-0.5 rounded-full font-bold ${
+                                  ev.isDraft
+                                    ? "bg-[#F2A900] text-[#091529]"
+                                    : ev.isPast
+                                    ? "bg-[#E4ECFA] text-[#43526B]"
+                                    : "bg-[#1246B5] text-white"
+                                }`}
+                              >
                                 {ev.isDraft ? "Draft" : ev.isPast ? "Past" : "Live"}
                               </span>
                             </td>
-                            <td className="p-3 font-bold">{ev.registered}/{ev.spots ?? ev.capacity ?? 60}</td>
+                            <td className="p-3 font-bold">
+                              {ev.registered}/{ev.spots ?? ev.capacity ?? 60}
+                            </td>
                             <td className="p-3 text-right whitespace-nowrap space-x-1.5">
-                              <button onClick={() => setEditingEvent({ ...ev })} className="px-2 py-1 rounded border border-[#091529]/25 font-bold cursor-pointer">Edit</button>
+                              <button
+                                onClick={() => setEditingEvent({ ...ev })}
+                                className="px-2 py-1 rounded border border-[#091529]/25 font-bold cursor-pointer"
+                              >
+                                Edit
+                              </button>
                               <button
                                 onClick={() => {
                                   const prev = eventsDraft;
                                   const next = eventsDraft.filter((e) => e.id !== ev.id);
+                                  syncLegacyAssignment("events", ev.id, null);
                                   void optimisticSave("events", next, prev, `Deleted "${ev.title}"`, {
                                     applyLocal: setEventsDraft,
                                     allowUndo: true,
@@ -1890,14 +2446,25 @@ export default function AdminCMSPage() {
                       const realIdx = eventsDraft.findIndex((x) => x.id === ev.id);
                       const checked = selectedEventIds.includes(ev.id);
                       const cap = ev.spots ?? ev.capacity ?? 60;
+                      const pct = cap > 0 ? Math.min(100, Math.round(((ev.registered || 0) / cap) * 100)) : 0;
+                      const fillColor =
+                        pct >= 96 ? "bg-red-500" : pct >= 70 ? "bg-[#F2A900]" : "bg-[#0E7C94]";
+                      const isInlineEditing = inlineEditEventId === ev.id;
                       return (
-                        <div key={ev.id} className={`p-4 flex flex-col sm:flex-row gap-4 items-start ${checked ? "bg-[#E4ECFA]/50" : ""}`}>
+                        <div
+                          key={ev.id}
+                          className={`p-4 flex flex-col sm:flex-row gap-4 items-start ${
+                            checked ? "bg-[#E4ECFA]/50" : ""
+                          }`}
+                        >
                           <input
                             type="checkbox"
                             checked={checked}
                             onChange={(e) =>
                               setSelectedEventIds((prev) =>
-                                e.target.checked ? [...prev, ev.id] : prev.filter((id) => id !== ev.id)
+                                e.target.checked
+                                  ? [...prev, ev.id]
+                                  : prev.filter((id) => id !== ev.id)
                               )
                             }
                             className="mt-1 shrink-0 cursor-pointer"
@@ -1905,47 +2472,126 @@ export default function AdminCMSPage() {
                           <div className="w-full sm:w-28 h-20 rounded-xl overflow-hidden bg-[#E4ECFA] border-2 border-[#091529] shrink-0">
                             {ev.image ? (
                               /* eslint-disable-next-line @next/next/no-img-element */
-                              <img src={ev.image} alt={ev.title} className="w-full h-full object-cover" />
+                              <img
+                                src={ev.image}
+                                alt={ev.title}
+                                className="w-full h-full object-cover"
+                              />
                             ) : (
-                              <div className="w-full h-full flex items-center justify-center text-[11px] font-bold text-[#43526B]">No poster</div>
+                              <div className="w-full h-full flex items-center justify-center text-[11px] font-bold text-[#43526B]">
+                                No poster
+                              </div>
                             )}
                           </div>
-                          <div className="flex-1 min-w-0">
+                          <div className="flex-1 min-w-0 w-full">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="text-sm font-extrabold text-[#091529]">{ev.title}</h3>
-                              <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border border-[#091529] ${ev.isDraft ? "bg-[#F2A900] text-[#091529]" : ev.isPast ? "bg-[#E4ECFA] text-[#43526B]" : "bg-[#1246B5] text-white"}`}>
+                              {isInlineEditing ? (
+                                <form
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const trimmed = inlineEventTitle.trim();
+                                    setInlineEditEventId(null);
+                                    if (!trimmed || trimmed === ev.title) return;
+                                    const prev = eventsDraft;
+                                    const next = eventsDraft.map((item) =>
+                                      item.id === ev.id ? { ...item, title: trimmed } : item
+                                    );
+                                    void optimisticSave(
+                                      "events",
+                                      next,
+                                      prev,
+                                      `Renamed "${ev.title}"`,
+                                      { applyLocal: setEventsDraft, allowUndo: true }
+                                    );
+                                  }}
+                                  className="flex items-center gap-1.5 flex-1 min-w-[200px]"
+                                >
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    value={inlineEventTitle}
+                                    onChange={(e) => setInlineEventTitle(e.target.value)}
+                                    className="flex-1 px-2 py-0.5 rounded-lg border-2 border-[#1246B5] text-sm font-bold"
+                                  />
+                                  <button
+                                    type="submit"
+                                    className="px-2 py-0.5 rounded-lg bg-[#1246B5] text-white text-xs font-bold cursor-pointer"
+                                  >
+                                    Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setInlineEditEventId(null)}
+                                    className="px-2 py-0.5 rounded-lg bg-[#E4ECFA] text-xs font-bold cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </form>
+                              ) : (
+                                <h3
+                                  onDoubleClick={() => {
+                                    setInlineEditEventId(ev.id);
+                                    setInlineEventTitle(ev.title);
+                                  }}
+                                  title="Double-click to quick-rename"
+                                  className="text-sm font-extrabold text-[#091529] cursor-text"
+                                >
+                                  {ev.title}
+                                </h3>
+                              )}
+                              <span
+                                className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border border-[#091529] ${
+                                  ev.isDraft
+                                    ? "bg-[#F2A900] text-[#091529]"
+                                    : ev.isPast
+                                    ? "bg-[#E4ECFA] text-[#43526B]"
+                                    : "bg-[#1246B5] text-white"
+                                }`}
+                              >
                                 {ev.isDraft ? "Draft" : ev.isPast ? "Past" : "Upcoming"}
                               </span>
-                              <span className="text-[11px] font-semibold text-[#43526B]">{ev.type}</span>
+                              <span className="text-[11px] font-semibold text-[#43526B]">
+                                {ev.type}
+                              </span>
                             </div>
                             <p className="text-xs text-[#43526B] mt-1">
                               {ev.date} · {ev.time} · {ev.venue || ev.location}
                             </p>
 
-                            {/* Live Registration Counter +/- */}
+                            {/* Live Registration Counter + Fill Progress Bar */}
                             <div className="flex flex-wrap items-center gap-2 mt-2">
                               <span className="inline-flex items-center gap-1 rounded-full bg-[#F4F7FC] border border-[#091529]/25 px-1.5 py-0.5 text-[11px] font-bold">
                                 <button
                                   onClick={() => {
                                     const prev = eventsDraft;
                                     const next = eventsDraft.map((e) =>
-                                      e.id === ev.id ? { ...e, registered: Math.max(0, (e.registered || 0) - 1) } : e
+                                      e.id === ev.id
+                                        ? { ...e, registered: Math.max(0, (e.registered || 0) - 1) }
+                                        : e
                                     );
-                                    void optimisticSave("events", next, prev, `Updated count: ${ev.title}`, { applyLocal: setEventsDraft });
+                                    void optimisticSave("events", next, prev, `Updated count: ${ev.title}`, {
+                                      applyLocal: setEventsDraft,
+                                    });
                                   }}
                                   className="p-1 hover:text-[#1246B5] cursor-pointer"
                                   title="Decrease registered"
                                 >
                                   <FaMinus className="w-2.5 h-2.5" />
                                 </button>
-                                <span className="px-1">{ev.registered}/{cap}</span>
+                                <span className="px-1">
+                                  {ev.registered}/{cap}
+                                </span>
                                 <button
                                   onClick={() => {
                                     const prev = eventsDraft;
                                     const next = eventsDraft.map((e) =>
-                                      e.id === ev.id ? { ...e, registered: (e.registered || 0) + 1 } : e
+                                      e.id === ev.id
+                                        ? { ...e, registered: (e.registered || 0) + 1 }
+                                        : e
                                     );
-                                    void optimisticSave("events", next, prev, `Updated count: ${ev.title}`, { applyLocal: setEventsDraft });
+                                    void optimisticSave("events", next, prev, `Updated count: ${ev.title}`, {
+                                      applyLocal: setEventsDraft,
+                                    });
                                   }}
                                   className="p-1 hover:text-[#1246B5] cursor-pointer"
                                   title="Increase registered"
@@ -1953,33 +2599,93 @@ export default function AdminCMSPage() {
                                   <FaPlus className="w-2.5 h-2.5" />
                                 </button>
                               </span>
+                              <div className="w-24 h-2 rounded-full bg-[#E4ECFA] overflow-hidden border border-[#091529]/15">
+                                <div className={`h-full ${fillColor}`} style={{ width: `${pct}%` }} />
+                              </div>
+                              <span className="text-[10px] font-extrabold text-[#43526B]">
+                                {pct}%
+                              </span>
+                              <button
+                                onClick={() => {
+                                  const prev = eventsDraft;
+                                  const next = eventsDraft.map((e) =>
+                                    e.id === ev.id ? { ...e, registered: 0 } : e
+                                  );
+                                  void optimisticSave("events", next, prev, `Reset seats: ${ev.title}`, {
+                                    applyLocal: setEventsDraft,
+                                    allowUndo: true,
+                                  });
+                                }}
+                                className="text-[10px] font-bold text-[#43526B] hover:text-[#091529] underline cursor-pointer"
+                              >
+                                Reset 0
+                              </button>
+                              <button
+                                onClick={() => {
+                                  const prev = eventsDraft;
+                                  const next = eventsDraft.map((e) =>
+                                    e.id === ev.id ? { ...e, registered: cap } : e
+                                  );
+                                  void optimisticSave("events", next, prev, `Marked full: ${ev.title}`, {
+                                    applyLocal: setEventsDraft,
+                                    allowUndo: true,
+                                  });
+                                }}
+                                className="text-[10px] font-bold text-[#1246B5] hover:underline cursor-pointer"
+                              >
+                                Full
+                              </button>
                               {ev.registrationLink && ev.registrationLink !== "#" && (
-                                <a href={ev.registrationLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1246B5] hover:underline">
+                                <a
+                                  href={ev.registrationLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1246B5] hover:underline"
+                                >
                                   Form <FaExternalLinkAlt className="w-2.5 h-2.5" />
                                 </a>
                               )}
                             </div>
 
                             <div className="flex flex-wrap gap-1.5 mt-2.5">
-                              <button onClick={() => setEditingEvent({ ...ev })} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#091529]/30 text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer">
+                              <button
+                                onClick={() => setEditingEvent({ ...ev })}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#091529]/30 text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer"
+                              >
                                 <FaEdit className="w-3 h-3" /> Edit
                               </button>
                               <button
                                 onClick={() => {
                                   const prev = eventsDraft;
-                                  const next = eventsDraft.map((e) => (e.id === ev.id ? { ...e, isDraft: !e.isDraft } : e));
-                                  void optimisticSave("events", next, prev, ev.isDraft ? `Published "${ev.title}"` : `Moved "${ev.title}" to Draft`, {
-                                    applyLocal: setEventsDraft,
-                                    allowUndo: true,
-                                  });
+                                  const next = eventsDraft.map((e) =>
+                                    e.id === ev.id ? { ...e, isDraft: !e.isDraft } : e
+                                  );
+                                  void optimisticSave(
+                                    "events",
+                                    next,
+                                    prev,
+                                    ev.isDraft
+                                      ? `Published "${ev.title}"`
+                                      : `Moved "${ev.title}" to Draft`,
+                                    { applyLocal: setEventsDraft, allowUndo: true }
+                                  );
                                 }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#091529]/30 text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer"
                               >
-                                {ev.isDraft ? <FaEye className="w-3 h-3" /> : <FaEyeSlash className="w-3 h-3" />}
+                                {ev.isDraft ? (
+                                  <FaEye className="w-3 h-3" />
+                                ) : (
+                                  <FaEyeSlash className="w-3 h-3" />
+                                )}
                                 {ev.isDraft ? "Publish" : "Draft"}
                               </button>
                               <button
-                                onClick={() => void copyText(buildPromoText(ev, infoDraft.instagramHandle), "WhatsApp promo copied!")}
+                                onClick={() =>
+                                  void copyText(
+                                    buildPromoText(ev, infoDraft.instagramHandle),
+                                    "WhatsApp promo copied!"
+                                  )
+                                }
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#0E7C94]/40 bg-[#E0F5F9] text-xs font-bold text-[#0E7C94] cursor-pointer"
                                 title="Copy WhatsApp / Instagram promo text"
                               >
@@ -1987,7 +2693,11 @@ export default function AdminCMSPage() {
                               </button>
                               <button
                                 onClick={() => {
-                                  downloadFile(`${ev.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.ics`, buildIcsFile(ev), "text/calendar");
+                                  downloadFile(
+                                    `${ev.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.ics`,
+                                    buildIcsFile(ev),
+                                    "text/calendar"
+                                  );
                                   pushToast("ok", "Calendar .ics downloaded");
                                 }}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#091529]/25 text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer"
@@ -2012,29 +2722,36 @@ export default function AdminCMSPage() {
                               </button>
                               <button
                                 disabled={realIdx <= 0}
-                                onClick={() => {
-                                  const prev = eventsDraft;
-                                  const next = moveItem(eventsDraft, realIdx, -1);
-                                  void optimisticSave("events", next, prev, "Moved event up", { applyLocal: setEventsDraft });
-                                }}
+                                onClick={() =>
+                                  void optimisticSave(
+                                    "events",
+                                    moveItem(eventsDraft, realIdx, -1),
+                                    eventsDraft,
+                                    "Moved event up",
+                                    { applyLocal: setEventsDraft }
+                                  )
+                                }
                                 className="p-1.5 rounded-lg border border-[#091529]/25 disabled:opacity-30 cursor-pointer"
                               >
                                 <FaArrowUp className="w-2.5 h-2.5" />
                               </button>
                               <button
                                 disabled={realIdx === eventsDraft.length - 1}
-                                onClick={() => {
-                                  const prev = eventsDraft;
-                                  const next = moveItem(eventsDraft, realIdx, 1);
-                                  void optimisticSave("events", next, prev, "Moved event down", { applyLocal: setEventsDraft });
-                                }}
+                                onClick={() =>
+                                  void optimisticSave(
+                                    "events",
+                                    moveItem(eventsDraft, realIdx, 1),
+                                    eventsDraft,
+                                    "Moved event down",
+                                    { applyLocal: setEventsDraft }
+                                  )
+                                }
                                 className="p-1.5 rounded-lg border border-[#091529]/25 disabled:opacity-30 cursor-pointer"
                               >
                                 <FaArrowDown className="w-2.5 h-2.5" />
                               </button>
                               <button
                                 onClick={() => {
-                                  // INSTANT 0ms DELETE with Undo toast!
                                   const prev = eventsDraft;
                                   const next = eventsDraft.filter((e) => e.id !== ev.id);
                                   syncLegacyAssignment("events", ev.id, null);
@@ -2053,7 +2770,9 @@ export default function AdminCMSPage() {
                       );
                     })}
                     {visibleEvents.length === 0 && (
-                      <div className="p-8 text-center text-sm font-medium text-[#43526B]">No events match your filter.</div>
+                      <div className="p-8 text-center text-sm font-medium text-[#43526B]">
+                        No events match your filter.
+                      </div>
                     )}
                   </div>
                 )}
@@ -2070,7 +2789,7 @@ export default function AdminCMSPage() {
                     Team <span className="text-[#1246B5]">Roster</span>
                   </h2>
                   <p className="text-xs text-[#43526B] mt-1">
-                    Instant edits, bulk CSV paste import, generation promotion &amp; direct photo assignment.
+                    Instant edits, duplicate members, one-click Lead star toggle &amp; bulk CSV import.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -2082,7 +2801,12 @@ export default function AdminCMSPage() {
                   </button>
                   <button
                     onClick={() => {
-                      if (!window.confirm("Promote all Gen-2 members to Gen-1, and Gen-1 to Gen-0?")) return;
+                      if (
+                        !window.confirm(
+                          "Promote all Gen-2 members to Gen-1, and Gen-1 to Gen-0?"
+                        )
+                      )
+                        return;
                       const prev = teamDraft;
                       const next = teamDraft.map((m) => ({
                         ...m,
@@ -2129,7 +2853,9 @@ export default function AdminCMSPage() {
                 <div className="bg-white border-2 border-[#1246B5] rounded-3xl shadow-[6px_6px_0px_0px_#091529] p-6 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="font-display text-2xl uppercase text-[#091529]">
-                      {teamDraft.some((m) => m.id === editingMember.id) ? "Edit Member" : "Add Member"}
+                      {teamDraft.some((m) => m.id === editingMember.id)
+                        ? "Edit Member"
+                        : "Add Member"}
                     </h3>
                     <button
                       onClick={() => {
@@ -2144,35 +2870,105 @@ export default function AdminCMSPage() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-bold text-[#091529] mb-1">Full name *</label>
-                      <input type="text" value={editingMember.name} onChange={(e) => setEditingMember({ ...editingMember, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                      <label className="block text-xs font-bold text-[#091529] mb-1">
+                        Full name *
+                      </label>
+                      <input
+                        type="text"
+                        value={editingMember.name}
+                        onChange={(e) =>
+                          setEditingMember({ ...editingMember, name: e.target.value })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                      />
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-[#091529] mb-1">Role *</label>
-                      <input type="text" value={editingMember.role} onChange={(e) => setEditingMember({ ...editingMember, role: e.target.value })} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                      <input
+                        type="text"
+                        list="role-suggestions"
+                        value={editingMember.role}
+                        onChange={(e) =>
+                          setEditingMember({ ...editingMember, role: e.target.value })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                      />
+                      <datalist id="role-suggestions">
+                        {knownRoles.map((r) => (
+                          <option key={r} value={r} />
+                        ))}
+                      </datalist>
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-[#091529] mb-1">Generation</label>
-                      <select value={editingMember.generation} onChange={(e) => setEditingMember({ ...editingMember, generation: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm bg-white">
+                      <label className="block text-xs font-bold text-[#091529] mb-1">
+                        Generation
+                      </label>
+                      <select
+                        value={editingMember.generation}
+                        onChange={(e) =>
+                          setEditingMember({
+                            ...editingMember,
+                            generation: Number(e.target.value),
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm bg-white"
+                      >
                         <option value={2}>Gen-2 (Current)</option>
                         <option value={1}>Gen-1 (2025–26)</option>
                         <option value={0}>Gen-0 (Founders)</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-[#091529] mb-1">Year label</label>
-                      <input type="text" value={editingMember.year} onChange={(e) => setEditingMember({ ...editingMember, year: e.target.value })} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                      <label className="block text-xs font-bold text-[#091529] mb-1">
+                        Year label
+                      </label>
+                      <input
+                        type="text"
+                        value={editingMember.year}
+                        onChange={(e) =>
+                          setEditingMember({ ...editingMember, year: e.target.value })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                      />
                     </div>
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-[#091529] mb-1">Short bio</label>
-                    <textarea rows={2} value={editingMember.bio} onChange={(e) => setEditingMember({ ...editingMember, bio: e.target.value })} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-bold text-[#091529]">Short bio</label>
+                      <span className="text-[10px] font-bold text-[#43526B]">
+                        {(editingMember.bio || "").length} chars
+                      </span>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={editingMember.bio}
+                      onChange={(e) =>
+                        setEditingMember({ ...editingMember, bio: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                    />
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      {BIO_TEMPLATES.map((tpl, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => setEditingMember({ ...editingMember, bio: tpl })}
+                          className="px-2 py-0.5 rounded-full bg-[#E4ECFA] text-[10px] font-bold text-[#1246B5] hover:bg-[#1246B5] hover:text-white cursor-pointer"
+                        >
+                          Template {i + 1}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
                     <div className="w-16 h-16 rounded-2xl overflow-hidden bg-[#E4ECFA] border-2 border-[#091529] flex items-center justify-center shrink-0">
                       {editingMember.image ? (
                         /* eslint-disable-next-line @next/next/no-img-element */
-                        <img src={editingMember.image} alt="" className="w-full h-full object-cover" />
+                        <img
+                          src={editingMember.image}
+                          alt=""
+                          className="w-full h-full object-cover"
+                        />
                       ) : (
                         <span className="text-xs font-bold text-[#43526B]">None</span>
                       )}
@@ -2185,11 +2981,21 @@ export default function AdminCMSPage() {
                       onChange={async (e) => {
                         const f = e.target.files?.[0];
                         if (!f) return;
-                        const url = await uploadToBlob(f, "team", `${editingMember.name}-gen-${editingMember.generation}`);
-                        if (url) setEditingMember((prev) => (prev ? { ...prev, image: url } : null));
+                        const url = await uploadToBlob(
+                          f,
+                          "team",
+                          `${editingMember.name}-gen-${editingMember.generation}`
+                        );
+                        if (url)
+                          setEditingMember((prev) => (prev ? { ...prev, image: url } : null));
                       }}
                     />
-                    <button type="button" onClick={() => memberFileRef.current?.click()} disabled={uploading} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer">
+                    <button
+                      type="button"
+                      onClick={() => memberFileRef.current?.click()}
+                      disabled={uploading}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer"
+                    >
                       <FaUpload className="w-3 h-3" /> {uploading ? "Uploading..." : "Upload photo"}
                     </button>
                     <button
@@ -2208,13 +3014,23 @@ export default function AdminCMSPage() {
                       <FaImage className="w-3 h-3" /> Pick from Library
                     </button>
                     {editingMember.image && (
-                      <button type="button" onClick={() => setEditingMember({ ...editingMember, image: "" })} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border-2 border-red-300 text-xs font-bold text-red-600 cursor-pointer">
+                      <button
+                        type="button"
+                        onClick={() => setEditingMember({ ...editingMember, image: "" })}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border-2 border-red-300 text-xs font-bold text-red-600 cursor-pointer"
+                      >
                         <FaUnlink className="w-3 h-3" /> Remove
                       </button>
                     )}
                   </div>
                   <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
-                    <input type="checkbox" checked={editingMember.isLead} onChange={(e) => setEditingMember({ ...editingMember, isLead: e.target.checked })} />
+                    <input
+                      type="checkbox"
+                      checked={editingMember.isLead}
+                      onChange={(e) =>
+                        setEditingMember({ ...editingMember, isLead: e.target.checked })
+                      }
+                    />
                     Leadership role
                   </label>
                   <button
@@ -2229,10 +3045,13 @@ export default function AdminCMSPage() {
                       localStorage.removeItem("elite_draft_member");
                       setEditingMember(null);
                       syncLegacyAssignment("team", target.id, target.image || null);
-                      void optimisticSave("teamMembers", next, prev, `${exists ? "Updated" : "Added"} ${target.name}`, {
-                        applyLocal: setTeamDraft,
-                        allowUndo: true,
-                      });
+                      void optimisticSave(
+                        "teamMembers",
+                        next,
+                        prev,
+                        `${exists ? "Updated" : "Added"} ${target.name}`,
+                        { applyLocal: setTeamDraft, allowUndo: true }
+                      );
                     }}
                     className="crav-sticker-sm px-5 py-2 rounded-full bg-[#1246B5] text-[#F4F7FC] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
                   >
@@ -2254,10 +3073,13 @@ export default function AdminCMSPage() {
                             selectedTeamIds.includes(m.id) ? { ...m, generation: g } : m
                           );
                           setSelectedTeamIds([]);
-                          void optimisticSave("teamMembers", next, prev, `Moved ${selectedTeamIds.length} to Gen-${g}`, {
-                            applyLocal: setTeamDraft,
-                            allowUndo: true,
-                          });
+                          void optimisticSave(
+                            "teamMembers",
+                            next,
+                            prev,
+                            `Moved ${selectedTeamIds.length} to Gen-${g}`,
+                            { applyLocal: setTeamDraft, allowUndo: true }
+                          );
                         }}
                         className="px-2.5 py-1 rounded-lg bg-white/15 text-white cursor-pointer"
                       >
@@ -2267,12 +3089,47 @@ export default function AdminCMSPage() {
                     <button
                       onClick={() => {
                         const prev = teamDraft;
-                        const next = teamDraft.filter((m) => !selectedTeamIds.includes(m.id));
+                        const next = teamDraft.map((m) =>
+                          selectedTeamIds.includes(m.id) ? { ...m, isLead: true } : m
+                        );
                         setSelectedTeamIds([]);
-                        void optimisticSave("teamMembers", next, prev, `Deleted ${selectedTeamIds.length} members`, {
+                        void optimisticSave("teamMembers", next, prev, "Promoted selected to Lead", {
                           applyLocal: setTeamDraft,
                           allowUndo: true,
                         });
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#F2A900] text-[#091529] cursor-pointer"
+                    >
+                      Make Lead
+                    </button>
+                    <button
+                      onClick={() => {
+                        const prev = teamDraft;
+                        const next = teamDraft.map((m) =>
+                          selectedTeamIds.includes(m.id) ? { ...m, image: "" } : m
+                        );
+                        setSelectedTeamIds([]);
+                        void optimisticSave("teamMembers", next, prev, "Cleared selected photos", {
+                          applyLocal: setTeamDraft,
+                          allowUndo: true,
+                        });
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-white/15 text-white cursor-pointer"
+                    >
+                      Clear photos
+                    </button>
+                    <button
+                      onClick={() => {
+                        const prev = teamDraft;
+                        const next = teamDraft.filter((m) => !selectedTeamIds.includes(m.id));
+                        setSelectedTeamIds([]);
+                        void optimisticSave(
+                          "teamMembers",
+                          next,
+                          prev,
+                          `Deleted ${selectedTeamIds.length} members`,
+                          { applyLocal: setTeamDraft, allowUndo: true }
+                        );
                       }}
                       className="px-2.5 py-1 rounded-lg bg-red-600 text-white cursor-pointer"
                     >
@@ -2283,43 +3140,93 @@ export default function AdminCMSPage() {
               )}
 
               <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] overflow-hidden">
-                <div className="p-4 border-b-2 border-[#091529]/10 flex flex-wrap items-center gap-2.5">
-                  <div className="relative flex-1 min-w-[180px]">
-                    <FaSearch className="w-3.5 h-3.5 text-[#43526B] absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={teamSearch}
-                      onChange={(e) => setTeamSearch(e.target.value)}
-                      placeholder="Search members..."
-                      className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-sm"
-                    />
-                  </div>
-                  <select
-                    value={teamSort}
-                    onChange={(e) => setTeamSort(e.target.value as TeamSort)}
-                    className="px-2.5 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-bold"
-                  >
-                    <option value="custom">Custom order</option>
-                    <option value="name_asc">Name A–Z</option>
-                    <option value="role_asc">Role A–Z</option>
-                    <option value="gen_desc">Newest Gen</option>
-                  </select>
-                  <div className="flex flex-wrap gap-1">
-                    {([2, 1, 0, "leads", "missing_photo", "all"] as const).map((g) => (
+                <div className="p-4 border-b-2 border-[#091529]/10 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="relative flex-1 min-w-[180px]">
+                      <FaSearch className="w-3.5 h-3.5 text-[#43526B] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={teamSearch}
+                        onChange={(e) => setTeamSearch(e.target.value)}
+                        placeholder="Search members..."
+                        className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-sm"
+                      />
+                    </div>
+                    <select
+                      value={teamSort}
+                      onChange={(e) => setTeamSort(e.target.value as TeamSort)}
+                      className="px-2.5 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-bold"
+                    >
+                      <option value="custom">Custom order</option>
+                      <option value="name_asc">Name A–Z</option>
+                      <option value="role_asc">Role A–Z</option>
+                      <option value="gen_desc">Newest Gen</option>
+                    </select>
+                    <div className="flex flex-wrap gap-1">
+                      {([2, 1, 0, "leads", "missing_photo", "all"] as const).map((g) => (
+                        <button
+                          key={String(g)}
+                          onClick={() => setTeamGenFilter(g)}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                            teamGenFilter === g
+                              ? "bg-[#091529] text-[#F2A900]"
+                              : "bg-[#E4ECFA] text-[#091529]"
+                          }`}
+                        >
+                          {g === "all"
+                            ? "All"
+                            : g === "leads"
+                            ? "Leads"
+                            : g === "missing_photo"
+                            ? `No photo (${membersMissingPhoto})`
+                            : `Gen-${g}`}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex border-2 border-[#091529]/20 rounded-lg overflow-hidden">
                       <button
-                        key={String(g)}
-                        onClick={() => setTeamGenFilter(g)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                          teamGenFilter === g ? "bg-[#091529] text-[#F2A900]" : "bg-[#E4ECFA] text-[#091529]"
+                        onClick={() => setTeamView("cards")}
+                        className={`p-1.5 cursor-pointer ${
+                          teamView === "cards" ? "bg-[#1246B5] text-white" : "bg-white"
                         }`}
                       >
-                        {g === "all" ? "All" : g === "leads" ? "Leads" : g === "missing_photo" ? `No photo (${membersMissingPhoto})` : `Gen-${g}`}
+                        <FaTh className="w-3.5 h-3.5" />
                       </button>
-                    ))}
+                      <button
+                        onClick={() => setTeamView("table")}
+                        className={`p-1.5 cursor-pointer ${
+                          teamView === "table" ? "bg-[#1246B5] text-white" : "bg-white"
+                        }`}
+                      >
+                        <FaList className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex border-2 border-[#091529]/20 rounded-lg overflow-hidden">
-                    <button onClick={() => setTeamView("cards")} className={`p-1.5 cursor-pointer ${teamView === "cards" ? "bg-[#1246B5] text-white" : "bg-white"}`}><FaTh className="w-3.5 h-3.5" /></button>
-                    <button onClick={() => setTeamView("table")} className={`p-1.5 cursor-pointer ${teamView === "table" ? "bg-[#1246B5] text-white" : "bg-white"}`}><FaList className="w-3.5 h-3.5" /></button>
+                  <div className="flex items-center justify-between text-[11px] font-bold">
+                    <label className="inline-flex items-center gap-1.5 text-[#43526B] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleTeamSelected}
+                        onChange={(e) =>
+                          setSelectedTeamIds(
+                            e.target.checked ? visibleTeam.map((m) => m.id) : []
+                          )
+                        }
+                      />
+                      Select all visible ({visibleTeam.length})
+                    </label>
+                    {hasTeamFilters && (
+                      <button
+                        onClick={() => {
+                          setTeamSearch("");
+                          setTeamGenFilter(2);
+                          setTeamSort("custom");
+                        }}
+                        className="text-[#1246B5] hover:underline cursor-pointer"
+                      >
+                        Reset filters
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -2340,19 +3247,44 @@ export default function AdminCMSPage() {
                         {visibleTeam.map((m) => (
                           <tr key={m.id} className="hover:bg-[#F4F7FC]">
                             <td className="p-3">
-                              <input type="checkbox" checked={selectedTeamIds.includes(m.id)} onChange={(e) => setSelectedTeamIds((p) => (e.target.checked ? [...p, m.id] : p.filter((id) => id !== m.id)))} />
+                              <input
+                                type="checkbox"
+                                checked={selectedTeamIds.includes(m.id)}
+                                onChange={(e) =>
+                                  setSelectedTeamIds((p) =>
+                                    e.target.checked
+                                      ? [...p, m.id]
+                                      : p.filter((id) => id !== m.id)
+                                  )
+                                }
+                              />
                             </td>
                             <td className="p-3 font-bold text-[#091529]">{m.name}</td>
                             <td className="p-3 text-[#1246B5] font-semibold">{m.role}</td>
                             <td className="p-3">Gen-{m.generation}</td>
-                            <td className="p-3">{m.image ? <span className="text-[#0E7C94] font-bold">Yes</span> : <span className="text-amber-600 font-bold">Missing</span>}</td>
+                            <td className="p-3">
+                              {m.image ? (
+                                <span className="text-[#0E7C94] font-bold">Yes</span>
+                              ) : (
+                                <span className="text-amber-600 font-bold">Missing</span>
+                              )}
+                            </td>
                             <td className="p-3 text-right whitespace-nowrap space-x-1.5">
-                              <button onClick={() => setEditingMember({ ...m })} className="px-2 py-1 rounded border border-[#091529]/25 font-bold cursor-pointer">Edit</button>
+                              <button
+                                onClick={() => setEditingMember({ ...m })}
+                                className="px-2 py-1 rounded border border-[#091529]/25 font-bold cursor-pointer"
+                              >
+                                Edit
+                              </button>
                               <button
                                 onClick={() => {
                                   const prev = teamDraft;
                                   const next = teamDraft.filter((t) => t.id !== m.id);
-                                  void optimisticSave("teamMembers", next, prev, `Deleted "${m.name}"`, { applyLocal: setTeamDraft, allowUndo: true });
+                                  syncLegacyAssignment("team", m.id, null);
+                                  void optimisticSave("teamMembers", next, prev, `Deleted "${m.name}"`, {
+                                    applyLocal: setTeamDraft,
+                                    allowUndo: true,
+                                  });
                                 }}
                                 className="px-2 py-1 rounded border border-red-300 text-red-600 font-bold cursor-pointer"
                               >
@@ -2370,28 +3302,87 @@ export default function AdminCMSPage() {
                       const realIdx = teamDraft.findIndex((x) => x.id === m.id);
                       const checked = selectedTeamIds.includes(m.id);
                       return (
-                        <div key={m.id} className={`border-2 rounded-2xl p-4 flex flex-col justify-between gap-3 ${checked ? "border-[#1246B5] bg-[#E4ECFA]/50" : "border-[#091529]/15 bg-[#F4F7FC]"}`}>
+                        <div
+                          key={m.id}
+                          className={`border-2 rounded-2xl p-4 flex flex-col justify-between gap-3 ${
+                            checked
+                              ? "border-[#1246B5] bg-[#E4ECFA]/50"
+                              : "border-[#091529]/15 bg-[#F4F7FC]"
+                          }`}
+                        >
                           <div className="flex items-start gap-3">
-                            <input type="checkbox" checked={checked} onChange={(e) => setSelectedTeamIds((prev) => (e.target.checked ? [...prev, m.id] : prev.filter((id) => id !== m.id)))} className="mt-1 shrink-0 cursor-pointer" />
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setSelectedTeamIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, m.id]
+                                    : prev.filter((id) => id !== m.id)
+                                )
+                              }
+                              className="mt-1 shrink-0 cursor-pointer"
+                            />
                             <div className="w-12 h-12 rounded-xl overflow-hidden bg-white border-2 border-[#091529] shrink-0 flex items-center justify-center">
                               {m.image ? (
                                 /* eslint-disable-next-line @next/next/no-img-element */
-                                <img src={m.image} alt={m.name} className="w-full h-full object-cover" />
+                                <img
+                                  src={m.image}
+                                  alt={m.name}
+                                  className="w-full h-full object-cover"
+                                />
                               ) : (
-                                <span className="font-display text-lg text-[#1246B5]">{m.name.split(/\s+/).slice(0, 2).map((s) => s[0]).join("")}</span>
+                                <span className="font-display text-lg text-[#1246B5]">
+                                  {m.name
+                                    .split(/\s+/)
+                                    .slice(0, 2)
+                                    .map((s) => s[0])
+                                    .join("")}
+                                </span>
                               )}
                             </div>
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1">
-                                <h3 className="text-sm font-extrabold text-[#091529] truncate">{m.name}</h3>
-                                {m.isLead && <FaStar className="w-3 h-3 text-[#F2A900] shrink-0" />}
+                              <div className="flex items-center justify-between gap-1">
+                                <h3 className="text-sm font-extrabold text-[#091529] truncate">
+                                  {m.name}
+                                </h3>
+                                <button
+                                  onClick={() => {
+                                    const prev = teamDraft;
+                                    const next = teamDraft.map((t) =>
+                                      t.id === m.id ? { ...t, isLead: !t.isLead } : t
+                                    );
+                                    void optimisticSave(
+                                      "teamMembers",
+                                      next,
+                                      prev,
+                                      m.isLead
+                                        ? `Removed lead badge: ${m.name}`
+                                        : `Marked Lead: ${m.name}`,
+                                      { applyLocal: setTeamDraft, allowUndo: true }
+                                    );
+                                  }}
+                                  title={m.isLead ? "Remove Lead badge" : "Mark as Lead"}
+                                  className="shrink-0 cursor-pointer"
+                                >
+                                  {m.isLead ? (
+                                    <FaStar className="w-3.5 h-3.5 text-[#F2A900]" />
+                                  ) : (
+                                    <FaRegStar className="w-3.5 h-3.5 text-[#43526B]/50 hover:text-[#F2A900]" />
+                                  )}
+                                </button>
                               </div>
                               <p className="text-xs font-bold text-[#1246B5] truncate">{m.role}</p>
-                              <p className="text-[11px] text-[#43526B]">Gen-{m.generation} · {m.year}</p>
+                              <p className="text-[11px] text-[#43526B]">
+                                Gen-{m.generation} · {m.year}
+                              </p>
                             </div>
                           </div>
                           <div className="flex flex-wrap gap-1.5">
-                            <button onClick={() => setEditingMember({ ...m })} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#091529]/25 text-xs font-bold cursor-pointer">
+                            <button
+                              onClick={() => setEditingMember({ ...m })}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#091529]/25 text-xs font-bold cursor-pointer"
+                            >
                               <FaEdit className="w-3 h-3" /> Edit
                             </button>
                             <button
@@ -2400,10 +3391,18 @@ export default function AdminCMSPage() {
                                   folder: "team",
                                   onSelect: (url) => {
                                     const prev = teamDraft;
-                                    const next = teamDraft.map((t) => (t.id === m.id ? { ...t, image: url } : t));
+                                    const next = teamDraft.map((t) =>
+                                      t.id === m.id ? { ...t, image: url } : t
+                                    );
                                     setPickerModal(null);
                                     syncLegacyAssignment("team", m.id, url);
-                                    void optimisticSave("teamMembers", next, prev, `Assigned photo to ${m.name}`, { applyLocal: setTeamDraft, allowUndo: true });
+                                    void optimisticSave(
+                                      "teamMembers",
+                                      next,
+                                      prev,
+                                      `Assigned photo to ${m.name}`,
+                                      { applyLocal: setTeamDraft, allowUndo: true }
+                                    );
                                   },
                                 })
                               }
@@ -2412,15 +3411,45 @@ export default function AdminCMSPage() {
                               <FaImage className="w-3 h-3" /> Photo
                             </button>
                             <button
+                              onClick={() =>
+                                setEditingMember({
+                                  ...m,
+                                  id: Date.now(),
+                                  name: `${m.name} (Copy)`,
+                                  image: "",
+                                })
+                              }
+                              title="Duplicate member"
+                              className="p-1.5 rounded-lg bg-white border border-[#091529]/25 cursor-pointer"
+                            >
+                              <FaClone className="w-2.5 h-2.5" />
+                            </button>
+                            <button
                               disabled={realIdx <= 0}
-                              onClick={() => void optimisticSave("teamMembers", moveItem(teamDraft, realIdx, -1), teamDraft, "Reordered team", { applyLocal: setTeamDraft })}
+                              onClick={() =>
+                                void optimisticSave(
+                                  "teamMembers",
+                                  moveItem(teamDraft, realIdx, -1),
+                                  teamDraft,
+                                  "Reordered team",
+                                  { applyLocal: setTeamDraft }
+                                )
+                              }
                               className="p-1.5 rounded-lg bg-white border border-[#091529]/25 disabled:opacity-30 cursor-pointer"
                             >
                               <FaArrowUp className="w-2.5 h-2.5" />
                             </button>
                             <button
                               disabled={realIdx === teamDraft.length - 1}
-                              onClick={() => void optimisticSave("teamMembers", moveItem(teamDraft, realIdx, 1), teamDraft, "Reordered team", { applyLocal: setTeamDraft })}
+                              onClick={() =>
+                                void optimisticSave(
+                                  "teamMembers",
+                                  moveItem(teamDraft, realIdx, 1),
+                                  teamDraft,
+                                  "Reordered team",
+                                  { applyLocal: setTeamDraft }
+                                )
+                              }
                               className="p-1.5 rounded-lg bg-white border border-[#091529]/25 disabled:opacity-30 cursor-pointer"
                             >
                               <FaArrowDown className="w-2.5 h-2.5" />
@@ -2430,7 +3459,10 @@ export default function AdminCMSPage() {
                                 const prev = teamDraft;
                                 const next = teamDraft.filter((t) => t.id !== m.id);
                                 syncLegacyAssignment("team", m.id, null);
-                                void optimisticSave("teamMembers", next, prev, `Deleted "${m.name}"`, { applyLocal: setTeamDraft, allowUndo: true });
+                                void optimisticSave("teamMembers", next, prev, `Deleted "${m.name}"`, {
+                                  applyLocal: setTeamDraft,
+                                  allowUndo: true,
+                                });
                               }}
                               className="p-1.5 rounded-lg bg-red-50 border border-red-300 text-red-600 cursor-pointer"
                             >
@@ -2455,7 +3487,10 @@ export default function AdminCMSPage() {
                     Media <span className="text-[#1246B5]">Library</span>
                   </h2>
                   <p className="text-xs text-[#43526B] mt-1">
-                    team/: {formatBytes(teamBytes)} · events/: {formatBytes(eventsBytes)}
+                    team/: {formatBytes(teamBytes)} · events/: {formatBytes(eventsBytes)} ·{" "}
+                    <span className="font-bold text-[#0E7C94]">
+                      Reclaimable unused: {formatBytes(unusedMediaStats.bytes)}
+                    </span>
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -2467,13 +3502,19 @@ export default function AdminCMSPage() {
                         setSelectedMediaUrls([]);
                       }}
                       className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold uppercase cursor-pointer border-2 ${
-                        mediaFolder === folder ? "bg-[#1246B5] text-white border-[#091529]" : "bg-[#E4ECFA] text-[#091529] border-transparent"
+                        mediaFolder === folder
+                          ? "bg-[#1246B5] text-white border-[#091529]"
+                          : "bg-[#E4ECFA] text-[#091529] border-transparent"
                       }`}
                     >
                       {folder}/ ({allMedia[folder].length})
                     </button>
                   ))}
-                  <button onClick={() => void loadAllMedia(adminKey)} className="p-2 rounded-full border-2 border-[#091529]/25 hover:bg-[#E4ECFA] cursor-pointer" title="Refresh">
+                  <button
+                    onClick={() => void loadAllMedia(adminKey)}
+                    className="p-2 rounded-full border-2 border-[#091529]/25 hover:bg-[#E4ECFA] cursor-pointer"
+                    title="Refresh"
+                  >
                     <FaSyncAlt className={`w-3.5 h-3.5 ${mediaLoading ? "animate-spin" : ""}`} />
                   </button>
                 </div>
@@ -2488,11 +3529,15 @@ export default function AdminCMSPage() {
                 onDrop={async (e) => {
                   e.preventDefault();
                   setDragActive(false);
-                  const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
+                  const files = Array.from(e.dataTransfer.files).filter((f) =>
+                    f.type.startsWith("image/")
+                  );
                   for (const file of files) await uploadToBlob(file, mediaFolder);
                 }}
                 className={`border-2 border-dashed rounded-2xl p-6 text-center transition-colors ${
-                  dragActive ? "border-[#1246B5] bg-[#E4ECFA]" : "border-[#1246B5]/40 bg-[#F4F7FC]"
+                  dragActive
+                    ? "border-[#1246B5] bg-[#E4ECFA]"
+                    : "border-[#1246B5]/40 bg-[#F4F7FC]"
                 }`}
               >
                 <input
@@ -2510,12 +3555,21 @@ export default function AdminCMSPage() {
                 <FaUpload className="w-5 h-5 text-[#1246B5] mx-auto mb-2" />
                 <p className="text-sm font-bold text-[#091529]">
                   Drag &amp; drop into <code>{mediaFolder}/</code> or{" "}
-                  <button type="button" disabled={uploading} onClick={() => mediaFileRef.current?.click()} className="text-[#1246B5] underline cursor-pointer">
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => mediaFileRef.current?.click()}
+                    className="text-[#1246B5] underline cursor-pointer"
+                  >
                     browse files
                   </button>
                 </p>
                 <label className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#43526B] cursor-pointer">
-                  <input type="checkbox" checked={compressImages} onChange={(e) => setCompressImages(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={compressImages}
+                    onChange={(e) => setCompressImages(e.target.checked)}
+                  />
                   Auto-compress large photos to WebP
                 </label>
               </div>
@@ -2523,9 +3577,30 @@ export default function AdminCMSPage() {
               <div className="flex flex-wrap items-center gap-2.5">
                 <div className="relative flex-1 min-w-[180px]">
                   <FaSearch className="w-3.5 h-3.5 text-[#43526B] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input type="text" value={mediaSearch} onChange={(e) => setMediaSearch(e.target.value)} placeholder="Search filenames..." className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-sm" />
+                  <input
+                    type="text"
+                    value={mediaSearch}
+                    onChange={(e) => setMediaSearch(e.target.value)}
+                    placeholder="Search filenames..."
+                    className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-sm"
+                  />
                 </div>
-                <select value={mediaSort} onChange={(e) => setMediaSort(e.target.value as MediaSort)} className="px-2.5 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-bold">
+                <select
+                  value={mediaExtFilter}
+                  onChange={(e) => setMediaExtFilter(e.target.value as MediaExtFilter)}
+                  className="px-2.5 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-bold uppercase"
+                >
+                  <option value="all">All types</option>
+                  <option value="jpg">JPG</option>
+                  <option value="png">PNG</option>
+                  <option value="webp">WebP</option>
+                  <option value="gif">GIF</option>
+                </select>
+                <select
+                  value={mediaSort}
+                  onChange={(e) => setMediaSort(e.target.value as MediaSort)}
+                  className="px-2.5 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-bold"
+                >
                   <option value="newest">Newest</option>
                   <option value="oldest">Oldest</option>
                   <option value="largest">Largest</option>
@@ -2533,18 +3608,49 @@ export default function AdminCMSPage() {
                   <option value="name_asc">Name A–Z</option>
                 </select>
                 <label className="inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer">
-                  <input type="checkbox" checked={showUnusedOnly} onChange={(e) => setShowUnusedOnly(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={showUnusedOnly}
+                    onChange={(e) => setShowUnusedOnly(e.target.checked)}
+                  />
                   Unused only
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleMediaSelected}
+                    onChange={(e) =>
+                      setSelectedMediaUrls(
+                        e.target.checked ? activeFolderMedia.map((i) => i.url) : []
+                      )
+                    }
+                  />
+                  All
                 </label>
                 <button
                   onClick={() => {
-                    const unused = allMedia[mediaFolder].filter((i) => (usageMap.get(i.url) || []).length === 0).map((i) => i.url);
+                    const unused = allMedia[mediaFolder]
+                      .filter((i) => (usageMap.get(i.url) || []).length === 0)
+                      .map((i) => i.url);
                     setSelectedMediaUrls(unused);
                   }}
                   className="text-xs font-bold text-[#1246B5] hover:underline cursor-pointer"
                 >
                   Select unused
                 </button>
+                {hasMediaFilters && (
+                  <button
+                    onClick={() => {
+                      setMediaSearch("");
+                      setMediaExtFilter("all");
+                      setShowUnusedOnly(false);
+                      setMediaSort("newest");
+                    }}
+                    className="text-xs font-bold text-[#43526B] hover:underline cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
               </div>
 
               {selectedMediaUrls.length > 0 && (
@@ -2553,14 +3659,21 @@ export default function AdminCMSPage() {
                   <div className="flex gap-2">
                     <button
                       onClick={() => {
-                        const targets = allMedia[mediaFolder].filter((i) => selectedMediaUrls.includes(i.url));
+                        const targets = allMedia[mediaFolder].filter((i) =>
+                          selectedMediaUrls.includes(i.url)
+                        );
                         void deleteBlobOptimistic(targets, mediaFolder);
                       }}
                       className="px-3 py-1 rounded-lg bg-red-600 text-white cursor-pointer"
                     >
                       Delete selected
                     </button>
-                    <button onClick={() => setSelectedMediaUrls([])} className="text-white/70 cursor-pointer">Clear</button>
+                    <button
+                      onClick={() => setSelectedMediaUrls([])}
+                      className="text-white/70 cursor-pointer"
+                    >
+                      Clear
+                    </button>
                   </div>
                 </div>
               )}
@@ -2569,16 +3682,32 @@ export default function AdminCMSPage() {
                 {activeFolderMedia.map((item) => {
                   const usedBy = usageMap.get(item.url) || [];
                   const checked = selectedMediaUrls.includes(item.url);
+                  const filename = item.pathname.split("/").pop() || item.pathname;
                   return (
-                    <div key={item.url} className={`border-2 rounded-2xl overflow-hidden flex flex-col justify-between ${checked ? "border-[#1246B5]" : "border-[#091529]/20"}`}>
+                    <div
+                      key={item.url}
+                      className={`border-2 rounded-2xl overflow-hidden flex flex-col justify-between ${
+                        checked ? "border-[#1246B5]" : "border-[#091529]/20"
+                      }`}
+                    >
                       <div>
                         <div className="h-44 w-full bg-[#E4ECFA] relative group">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={item.url} alt={item.pathname} className="w-full h-full object-cover" />
+                          <img
+                            src={item.url}
+                            alt={item.pathname}
+                            className="w-full h-full object-cover"
+                          />
                           <input
                             type="checkbox"
                             checked={checked}
-                            onChange={(e) => setSelectedMediaUrls((p) => (e.target.checked ? [...p, item.url] : p.filter((u) => u !== item.url)))}
+                            onChange={(e) =>
+                              setSelectedMediaUrls((p) =>
+                                e.target.checked
+                                  ? [...p, item.url]
+                                  : p.filter((u) => u !== item.url)
+                              )
+                            }
                             className="absolute top-2.5 right-2.5 w-4 h-4 cursor-pointer"
                           />
                           <button
@@ -2588,27 +3717,68 @@ export default function AdminCMSPage() {
                           >
                             <FaExpand className="w-3 h-3" />
                           </button>
-                          <span className={`absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-bold ${usedBy.length > 0 ? "bg-[#0E7C94] text-white" : "bg-[#091529]/75 text-white"}`}>
+                          <span
+                            className={`absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              usedBy.length > 0
+                                ? "bg-[#0E7C94] text-white"
+                                : "bg-[#091529]/75 text-white"
+                            }`}
+                          >
                             {usedBy.length > 0 ? `In use (${usedBy.length})` : "Unused"}
                           </span>
                         </div>
                         <div className="p-3">
-                          <p className="text-xs font-bold text-[#091529] truncate">{item.pathname.split("/").pop()}</p>
-                          <p className="text-[11px] text-[#43526B]">{formatBytes(item.size)} · {new Date(item.uploadedAt).toLocaleDateString()}</p>
-                          {usedBy.length > 0 && <p className="text-[11px] font-semibold text-[#0E7C94] truncate mt-0.5">{usedBy.join(", ")}</p>}
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-[#091529] truncate">{filename}</p>
+                            <button
+                              onClick={() => void copyText(filename, "Filename copied")}
+                              className="text-[10px] font-bold text-[#43526B] hover:text-[#1246B5] shrink-0 cursor-pointer"
+                              title="Copy filename"
+                            >
+                              Name
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-[#43526B]">
+                            {formatBytes(item.size)} ·{" "}
+                            {new Date(item.uploadedAt).toLocaleDateString()}
+                          </p>
+                          {usedBy.length > 0 && (
+                            <p className="text-[11px] font-semibold text-[#0E7C94] truncate mt-0.5">
+                              {usedBy.join(", ")}
+                            </p>
+                          )}
                         </div>
                       </div>
                       <div className="px-3 pb-3 flex gap-1.5">
                         <button
-                          onClick={() => setAssignModal({ url: item.url, pathname: item.pathname, targetType: mediaFolder, search: "" })}
+                          onClick={() =>
+                            setAssignModal({
+                              url: item.url,
+                              pathname: item.pathname,
+                              targetType: mediaFolder,
+                              search: "",
+                            })
+                          }
                           className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-xl bg-[#1246B5] text-white text-xs font-bold cursor-pointer"
                         >
                           <FaLink className="w-3 h-3" /> Assign
                         </button>
-                        <button onClick={() => void copyText(item.url, "URL copied")} className="px-2.5 py-1.5 rounded-xl border border-[#091529]/25 cursor-pointer">
-                          {copiedUrl === item.url ? <FaCheck className="w-3 h-3 text-[#0E7C94]" /> : <FaCopy className="w-3 h-3" />}
+                        <button
+                          onClick={() => void copyText(item.url, "URL copied")}
+                          className="px-2.5 py-1.5 rounded-xl border border-[#091529]/25 cursor-pointer"
+                          title="Copy URL"
+                        >
+                          {copiedUrl === item.url ? (
+                            <FaCheck className="w-3 h-3 text-[#0E7C94]" />
+                          ) : (
+                            <FaCopy className="w-3 h-3" />
+                          )}
                         </button>
-                        <button onClick={() => void deleteBlobOptimistic([item], mediaFolder)} className="px-2.5 py-1.5 rounded-xl border border-red-300 text-red-600 cursor-pointer">
+                        <button
+                          onClick={() => void deleteBlobOptimistic([item], mediaFolder)}
+                          className="px-2.5 py-1.5 rounded-xl border border-red-300 text-red-600 cursor-pointer"
+                          title="Delete file"
+                        >
                           <FaTrash className="w-3 h-3" />
                         </button>
                       </div>
@@ -2632,56 +3802,172 @@ export default function AdminCMSPage() {
                       Updating the message automatically re-shows it to visitors who dismissed the old one.
                     </p>
                   </div>
-                  <button
-                    onClick={() =>
-                      void optimisticSave("announcement", bannerDraft, site.announcement, "Announcement updated!", {
-                        clearDirtyTab: "banner",
-                      })
-                    }
-                    className="crav-sticker-sm px-5 py-2 rounded-full bg-[#1246B5] text-[#F4F7FC] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
-                  >
-                    Publish Banner
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {bannerExpiry && (
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                          bannerExpiry.expired
+                            ? "bg-red-100 text-red-700 border border-red-300"
+                            : "bg-[#E0F5F9] text-[#0E7C94] border border-[#0E7C94]/30"
+                        }`}
+                      >
+                        {bannerExpiry.label}
+                      </span>
+                    )}
+                    <button
+                      onClick={() =>
+                        void optimisticSave(
+                          "announcement",
+                          bannerDraft,
+                          site.announcement,
+                          "Announcement updated!",
+                          { clearDirtyTab: "banner" }
+                        )
+                      }
+                      className="crav-sticker-sm px-5 py-2 rounded-full bg-[#1246B5] text-[#F4F7FC] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                    >
+                      Publish Banner
+                    </button>
+                  </div>
                 </div>
 
                 {/* Live Preview */}
                 <div className="rounded-2xl overflow-hidden border-2 border-[#091529]">
-                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#43526B] bg-[#F4F7FC] px-3 py-1 border-b border-[#091529]/15">Live preview</p>
-                  <div className={`px-4 py-2 text-xs font-bold flex items-center justify-center gap-2 ${BANNER_PREVIEW_CLASSES[bannerDraft.theme]}`}>
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#43526B] bg-[#F4F7FC] px-3 py-1 border-b border-[#091529]/15">
+                    Live preview
+                  </p>
+                  <div
+                    className={`px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-center gap-2 ${
+                      BANNER_PREVIEW_CLASSES[bannerDraft.theme]
+                    }`}
+                  >
                     <BannerPreviewIcon className="w-3.5 h-3.5 shrink-0" />
                     <span>{bannerDraft.text || "Your announcement text appears here"}</span>
-                    {bannerDraft.link && <span className="underline">{bannerDraft.linkLabel || "Learn more"} <FaArrowRight className="inline w-2.5 h-2.5" /></span>}
+                    {bannerDraft.link && (
+                      <span className="underline">
+                        {bannerDraft.linkLabel || "Learn more"}{" "}
+                        <FaArrowRight className="inline w-2.5 h-2.5" />
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Quick Presets */}
+                <div>
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#43526B] mb-1.5">
+                    Quick presets
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {BANNER_PRESETS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setBannerDraft({
+                            ...bannerDraft,
+                            enabled: true,
+                            text: preset.text,
+                            linkLabel: preset.linkLabel,
+                            link: preset.link,
+                            theme: preset.theme,
+                            icon: preset.icon,
+                          });
+                          markDirty("banner");
+                        }}
+                        className="px-3 py-1 rounded-full bg-[#F4F7FC] border border-[#091529]/25 text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
                 <div className="flex flex-wrap gap-6">
                   <label className="flex items-center gap-2 text-sm font-extrabold text-[#091529] cursor-pointer">
-                    <input type="checkbox" checked={bannerDraft.enabled} onChange={(e) => { setBannerDraft({ ...bannerDraft, enabled: e.target.checked }); markDirty("banner"); }} />
+                    <input
+                      type="checkbox"
+                      checked={bannerDraft.enabled}
+                      onChange={(e) => {
+                        setBannerDraft({ ...bannerDraft, enabled: e.target.checked });
+                        markDirty("banner");
+                      }}
+                    />
                     Show banner live
                   </label>
                   <label className="flex items-center gap-2 text-sm font-bold text-[#091529] cursor-pointer">
-                    <input type="checkbox" checked={bannerDraft.dismissible !== false} onChange={(e) => { setBannerDraft({ ...bannerDraft, dismissible: e.target.checked }); markDirty("banner"); }} />
+                    <input
+                      type="checkbox"
+                      checked={bannerDraft.dismissible !== false}
+                      onChange={(e) => {
+                        setBannerDraft({ ...bannerDraft, dismissible: e.target.checked });
+                        markDirty("banner");
+                      }}
+                    />
                     Allow visitors to close (×)
                   </label>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold mb-1">Announcement message</label>
-                  <input type="text" value={bannerDraft.text} onChange={(e) => { setBannerDraft({ ...bannerDraft, text: e.target.value }); markDirty("banner"); }} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" placeholder="Registrations close tonight at 8 PM!" />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold">Announcement message</label>
+                    <span
+                      className={`text-[10px] font-bold ${
+                        bannerDraft.text.length > 110 ? "text-amber-600" : "text-[#43526B]"
+                      }`}
+                    >
+                      {bannerDraft.text.length}/110 ideal
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={bannerDraft.text}
+                    onChange={(e) => {
+                      setBannerDraft({ ...bannerDraft, text: e.target.value });
+                      markDirty("banner");
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                    placeholder="Registrations close tonight at 8 PM!"
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-xs font-bold mb-1">Button label</label>
-                    <input type="text" value={bannerDraft.linkLabel} onChange={(e) => { setBannerDraft({ ...bannerDraft, linkLabel: e.target.value }); markDirty("banner"); }} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                    <input
+                      type="text"
+                      value={bannerDraft.linkLabel}
+                      onChange={(e) => {
+                        setBannerDraft({ ...bannerDraft, linkLabel: e.target.value });
+                        markDirty("banner");
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                    />
                   </div>
                   <div>
                     <label className="block text-xs font-bold mb-1">Button URL</label>
-                    <input type="text" value={bannerDraft.link} onChange={(e) => { setBannerDraft({ ...bannerDraft, link: e.target.value }); markDirty("banner"); }} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                    <input
+                      type="text"
+                      value={bannerDraft.link}
+                      onChange={(e) => {
+                        setBannerDraft({ ...bannerDraft, link: e.target.value });
+                        markDirty("banner");
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                    />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold mb-1">Auto-expire date (optional)</label>
-                    <input type="date" value={bannerDraft.expiresAt || ""} onChange={(e) => { setBannerDraft({ ...bannerDraft, expiresAt: e.target.value }); markDirty("banner"); }} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                    <label className="block text-xs font-bold mb-1">
+                      Auto-expire date (end of day)
+                    </label>
+                    <input
+                      type="date"
+                      value={bannerDraft.expiresAt || ""}
+                      onChange={(e) => {
+                        setBannerDraft({ ...bannerDraft, expiresAt: e.target.value });
+                        markDirty("banner");
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                    />
                   </div>
                 </div>
 
@@ -2689,20 +3975,52 @@ export default function AdminCMSPage() {
                   <div>
                     <label className="block text-xs font-bold mb-1.5">Color theme</label>
                     <div className="flex flex-wrap gap-2">
-                      {(["amber", "blue", "teal", "dark"] as AnnouncementBanner["theme"][]).map((t) => (
-                        <button key={t} onClick={() => { setBannerDraft({ ...bannerDraft, theme: t }); markDirty("banner"); }} className={`px-4 py-1.5 rounded-xl text-xs font-extrabold capitalize border-2 cursor-pointer ${bannerDraft.theme === t ? "border-[#091529] scale-105" : "border-transparent opacity-80"} ${BANNER_PREVIEW_CLASSES[t]}`}>
-                          {t}
-                        </button>
-                      ))}
+                      {(["amber", "blue", "teal", "dark"] as AnnouncementBanner["theme"][]).map(
+                        (t) => (
+                          <button
+                            key={t}
+                            onClick={() => {
+                              setBannerDraft({ ...bannerDraft, theme: t });
+                              markDirty("banner");
+                            }}
+                            className={`px-4 py-1.5 rounded-xl text-xs font-extrabold capitalize border-2 cursor-pointer ${
+                              bannerDraft.theme === t
+                                ? "border-[#091529] scale-105"
+                                : "border-transparent opacity-80"
+                            } ${BANNER_PREVIEW_CLASSES[t]}`}
+                          >
+                            {t}
+                          </button>
+                        )
+                      )}
                     </div>
                   </div>
                   <div>
                     <label className="block text-xs font-bold mb-1.5">Icon</label>
                     <div className="flex flex-wrap gap-2">
-                      {(["bullhorn", "bolt", "calendar", "star", "rocket"] as NonNullable<AnnouncementBanner["icon"]>[]).map((ic) => {
+                      {(
+                        [
+                          "bullhorn",
+                          "bolt",
+                          "calendar",
+                          "star",
+                          "rocket",
+                        ] as NonNullable<AnnouncementBanner["icon"]>[]
+                      ).map((ic) => {
                         const Ic = BANNER_ICONS[ic];
                         return (
-                          <button key={ic} onClick={() => { setBannerDraft({ ...bannerDraft, icon: ic }); markDirty("banner"); }} className={`p-2.5 rounded-xl border-2 cursor-pointer ${(bannerDraft.icon || "bullhorn") === ic ? "bg-[#1246B5] text-white border-[#091529]" : "bg-[#F4F7FC] border-[#091529]/20"}`}>
+                          <button
+                            key={ic}
+                            onClick={() => {
+                              setBannerDraft({ ...bannerDraft, icon: ic });
+                              markDirty("banner");
+                            }}
+                            className={`p-2.5 rounded-xl border-2 cursor-pointer ${
+                              (bannerDraft.icon || "bullhorn") === ic
+                                ? "bg-[#1246B5] text-white border-[#091529]"
+                                : "bg-[#F4F7FC] border-[#091529]/20"
+                            }`}
+                          >
                             <Ic className="w-3.5 h-3.5" />
                           </button>
                         );
@@ -2712,7 +4030,6 @@ export default function AdminCMSPage() {
                 </div>
               </div>
 
-              {/* Maintenance Mode Bar */}
               <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -2720,13 +4037,19 @@ export default function AdminCMSPage() {
                       <FaTools className="w-4 h-4 text-[#F2A900]" />
                       Maintenance Notice
                     </h3>
-                    <p className="text-xs text-[#43526B]">Show a top notice bar to visitors during major site updates.</p>
+                    <p className="text-xs text-[#43526B]">
+                      Show a top notice bar to visitors during major site updates.
+                    </p>
                   </div>
                   <button
                     onClick={() =>
-                      void optimisticSave("maintenance", maintenanceDraft, site.maintenance, "Maintenance notice saved", {
-                        clearDirtyTab: "banner",
-                      })
+                      void optimisticSave(
+                        "maintenance",
+                        maintenanceDraft,
+                        site.maintenance,
+                        "Maintenance notice saved",
+                        { clearDirtyTab: "banner" }
+                      )
                     }
                     className="crav-sticker-sm px-4 py-2 rounded-full bg-[#091529] text-[#F2A900] text-xs font-extrabold uppercase cursor-pointer"
                   >
@@ -2734,10 +4057,25 @@ export default function AdminCMSPage() {
                   </button>
                 </div>
                 <label className="flex items-center gap-2 text-sm font-bold cursor-pointer">
-                  <input type="checkbox" checked={maintenanceDraft.enabled} onChange={(e) => { setMaintenanceDraft({ ...maintenanceDraft, enabled: e.target.checked }); markDirty("banner"); }} />
+                  <input
+                    type="checkbox"
+                    checked={maintenanceDraft.enabled}
+                    onChange={(e) => {
+                      setMaintenanceDraft({ ...maintenanceDraft, enabled: e.target.checked });
+                      markDirty("banner");
+                    }}
+                  />
                   Enable maintenance notice on public site
                 </label>
-                <input type="text" value={maintenanceDraft.message} onChange={(e) => { setMaintenanceDraft({ ...maintenanceDraft, message: e.target.value }); markDirty("banner"); }} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                <input
+                  type="text"
+                  value={maintenanceDraft.message}
+                  onChange={(e) => {
+                    setMaintenanceDraft({ ...maintenanceDraft, message: e.target.value });
+                    markDirty("banner");
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                />
               </div>
             </div>
           )}
@@ -2748,31 +4086,115 @@ export default function AdminCMSPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-display text-3xl uppercase text-[#091529]">FAQs</h2>
                 <div className="flex flex-wrap gap-2">
-                  <button onClick={() => setFaqsCollapsed((c) => !c)} className="px-3 py-2 rounded-full border-2 border-[#091529]/25 text-xs font-bold cursor-pointer">
+                  <button
+                    onClick={() => {
+                      const md = faqsDraft
+                        .map((f, i) => `${i + 1}. **${f.question}**\n${f.answer}`)
+                        .join("\n\n");
+                      void copyText(md, "FAQs copied as Markdown!");
+                    }}
+                    className="px-3 py-2 rounded-full border-2 border-[#091529]/25 text-xs font-bold cursor-pointer"
+                  >
+                    Copy MD
+                  </button>
+                  <button
+                    onClick={() => setFaqsCollapsed((c) => !c)}
+                    className="px-3 py-2 rounded-full border-2 border-[#091529]/25 text-xs font-bold cursor-pointer"
+                  >
                     {faqsCollapsed ? "Expand all" : "Collapse"}
                   </button>
-                  <button onClick={() => { setFaqsDraft([...faqsDraft, { id: Date.now(), question: "", answer: "" }]); markDirty("faqs"); }} className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#091529] text-[#F2A900] text-xs font-bold cursor-pointer">
+                  <button
+                    onClick={() => {
+                      setFaqsDraft([...faqsDraft, { id: Date.now(), question: "", answer: "" }]);
+                      markDirty("faqs");
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#091529] text-[#F2A900] text-xs font-bold cursor-pointer"
+                  >
                     <FaPlus className="w-3 h-3" /> Add
                   </button>
-                  <button onClick={() => void optimisticSave("faqs", faqsDraft, site.faqs, "FAQs saved", { clearDirtyTab: "faqs" })} className="crav-sticker-sm px-4 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer">
+                  <button
+                    onClick={() =>
+                      void optimisticSave("faqs", faqsDraft, site.faqs, "FAQs saved", {
+                        clearDirtyTab: "faqs",
+                      })
+                    }
+                    className="crav-sticker-sm px-4 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer"
+                  >
                     Save
                   </button>
                 </div>
               </div>
-              <input type="text" value={faqSearch} onChange={(e) => setFaqSearch(e.target.value)} placeholder="Search FAQs..." className="w-full px-3 py-2 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-sm" />
+              <input
+                type="text"
+                value={faqSearch}
+                onChange={(e) => setFaqSearch(e.target.value)}
+                placeholder="Search FAQs..."
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-sm"
+              />
               <div className="space-y-3">
                 {filteredFaqs.map((faq) => {
                   const idx = faqsDraft.findIndex((f) => f.id === faq.id);
                   return (
-                    <div key={faq.id} className="border-2 border-[#091529]/15 rounded-2xl p-3.5 bg-[#F4F7FC] space-y-2">
+                    <div
+                      key={faq.id}
+                      className="border-2 border-[#091529]/15 rounded-2xl p-3.5 bg-[#F4F7FC] space-y-2"
+                    >
                       <div className="flex items-center gap-2">
-                        <input type="text" value={faq.question} onChange={(e) => { const n = [...faqsDraft]; n[idx] = { ...faq, question: e.target.value }; setFaqsDraft(n); markDirty("faqs"); }} placeholder="Question" className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-sm font-bold" />
-                        <button disabled={idx === 0} onClick={() => { setFaqsDraft(moveItem(faqsDraft, idx, -1)); markDirty("faqs"); }} className="p-2 rounded-lg bg-white border border-[#091529]/20 disabled:opacity-30 cursor-pointer"><FaArrowUp className="w-3 h-3" /></button>
-                        <button disabled={idx === faqsDraft.length - 1} onClick={() => { setFaqsDraft(moveItem(faqsDraft, idx, 1)); markDirty("faqs"); }} className="p-2 rounded-lg bg-white border border-[#091529]/20 disabled:opacity-30 cursor-pointer"><FaArrowDown className="w-3 h-3" /></button>
-                        <button onClick={() => { setFaqsDraft(faqsDraft.filter((f) => f.id !== faq.id)); markDirty("faqs"); }} className="p-2 rounded-lg bg-red-50 border border-red-300 text-red-600 cursor-pointer"><FaTrash className="w-3 h-3" /></button>
+                        <input
+                          type="text"
+                          value={faq.question}
+                          onChange={(e) => {
+                            const n = [...faqsDraft];
+                            n[idx] = { ...faq, question: e.target.value };
+                            setFaqsDraft(n);
+                            markDirty("faqs");
+                          }}
+                          placeholder="Question"
+                          className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-sm font-bold"
+                        />
+                        <button
+                          disabled={idx === 0}
+                          onClick={() => {
+                            setFaqsDraft(moveItem(faqsDraft, idx, -1));
+                            markDirty("faqs");
+                          }}
+                          className="p-2 rounded-lg bg-white border border-[#091529]/20 disabled:opacity-30 cursor-pointer"
+                        >
+                          <FaArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          disabled={idx === faqsDraft.length - 1}
+                          onClick={() => {
+                            setFaqsDraft(moveItem(faqsDraft, idx, 1));
+                            markDirty("faqs");
+                          }}
+                          className="p-2 rounded-lg bg-white border border-[#091529]/20 disabled:opacity-30 cursor-pointer"
+                        >
+                          <FaArrowDown className="w-3 h-3" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setFaqsDraft(faqsDraft.filter((f) => f.id !== faq.id));
+                            markDirty("faqs");
+                          }}
+                          className="p-2 rounded-lg bg-red-50 border border-red-300 text-red-600 cursor-pointer"
+                        >
+                          <FaTrash className="w-3 h-3" />
+                        </button>
                       </div>
                       {!faqsCollapsed && (
-                        <textarea rows={2} value={faq.answer} onChange={(e) => { const n = [...faqsDraft]; n[idx] = { ...faq, answer: e.target.value }; setFaqsDraft(n); markDirty("faqs"); }} placeholder="Answer" className="w-full px-3 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-sm" />
+                        <textarea
+                          rows={2}
+                          value={faq.answer}
+                          onChange={(e) => {
+                            const n = [...faqsDraft];
+                            n[idx] = { ...faq, answer: e.target.value };
+                            setFaqsDraft(n);
+                            markDirty("faqs");
+                          }}
+                          placeholder="Answer"
+                          className="w-full px-3 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-sm"
+                        />
                       )}
                     </div>
                   );
@@ -2786,32 +4208,145 @@ export default function AdminCMSPage() {
             <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-display text-3xl uppercase text-[#091529]">Partners</h2>
-                <div className="flex gap-2">
-                  <button onClick={() => { setSponsorsDraft([...sponsorsDraft, { id: Date.now(), name: "", tier: "Recruiter", logo: "" }]); markDirty("partners"); }} className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#091529] text-[#F2A900] text-xs font-bold cursor-pointer">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={handleExportPartnersCsv}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer"
+                  >
+                    <FaFileCsv className="w-3 h-3" /> CSV
+                  </button>
+                  <button
+                    onClick={() => {
+                      setSponsorsDraft([
+                        ...sponsorsDraft,
+                        { id: Date.now(), name: "", tier: "Recruiter", logo: "", website: "" },
+                      ]);
+                      markDirty("partners");
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#091529] text-[#F2A900] text-xs font-bold cursor-pointer"
+                  >
                     <FaPlus className="w-3 h-3" /> Add
                   </button>
-                  <button onClick={() => void optimisticSave("sponsors", sponsorsDraft, site.sponsors, "Partners saved", { clearDirtyTab: "partners" })} className="crav-sticker-sm px-4 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer">
+                  <button
+                    onClick={() =>
+                      void optimisticSave("sponsors", sponsorsDraft, site.sponsors, "Partners saved", {
+                        clearDirtyTab: "partners",
+                      })
+                    }
+                    className="crav-sticker-sm px-4 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer"
+                  >
                     Save
                   </button>
                 </div>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(["All", ...PARTNER_TIERS] as const).map((tier) => (
-                  <button key={tier} onClick={() => setPartnerTierFilter(tier)} className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${partnerTierFilter === tier ? "bg-[#091529] text-[#F2A900]" : "bg-[#E4ECFA] text-[#091529]"}`}>
+                  <button
+                    key={tier}
+                    onClick={() => setPartnerTierFilter(tier)}
+                    className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
+                      partnerTierFilter === tier
+                        ? "bg-[#091529] text-[#F2A900]"
+                        : "bg-[#E4ECFA] text-[#091529]"
+                    }`}
+                  >
                     {tier}
                   </button>
                 ))}
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                 {filteredPartners.map((p) => {
                   const idx = sponsorsDraft.findIndex((s) => s.id === p.id);
                   return (
-                    <div key={p.id} className="border-2 border-[#091529]/15 bg-[#F4F7FC] rounded-2xl p-3 flex items-center gap-2">
-                      <input type="text" value={p.name} onChange={(e) => { const n = [...sponsorsDraft]; n[idx] = { ...p, name: e.target.value }; setSponsorsDraft(n); markDirty("partners"); }} className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-sm font-bold" />
-                      <select value={p.tier} onChange={(e) => { const n = [...sponsorsDraft]; n[idx] = { ...p, tier: e.target.value as Sponsor["tier"] }; setSponsorsDraft(n); markDirty("partners"); }} className="px-2 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-xs font-bold">
-                        {PARTNER_TIERS.map((tier) => (<option key={tier} value={tier}>{tier}</option>))}
-                      </select>
-                      <button onClick={() => { setSponsorsDraft(sponsorsDraft.filter((s) => s.id !== p.id)); markDirty("partners"); }} className="p-2 rounded-lg bg-red-50 border border-red-300 text-red-600 cursor-pointer"><FaTrash className="w-3 h-3" /></button>
+                    <div
+                      key={p.id}
+                      className="border-2 border-[#091529]/15 bg-[#F4F7FC] rounded-2xl p-3 space-y-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={p.name}
+                          onChange={(e) => {
+                            const n = [...sponsorsDraft];
+                            n[idx] = { ...p, name: e.target.value };
+                            setSponsorsDraft(n);
+                            markDirty("partners");
+                          }}
+                          placeholder="Partner name"
+                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-sm font-bold"
+                        />
+                        <select
+                          value={p.tier}
+                          onChange={(e) => {
+                            const n = [...sponsorsDraft];
+                            n[idx] = { ...p, tier: e.target.value as Sponsor["tier"] };
+                            setSponsorsDraft(n);
+                            markDirty("partners");
+                          }}
+                          className="px-2 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-xs font-bold"
+                        >
+                          {PARTNER_TIERS.map((tier) => (
+                            <option key={tier} value={tier}>
+                              {tier}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          disabled={idx === 0}
+                          onClick={() => {
+                            setSponsorsDraft(moveItem(sponsorsDraft, idx, -1));
+                            markDirty("partners");
+                          }}
+                          className="p-1.5 rounded-lg bg-white border border-[#091529]/20 disabled:opacity-30 cursor-pointer"
+                        >
+                          <FaArrowUp className="w-2.5 h-2.5" />
+                        </button>
+                        <button
+                          disabled={idx === sponsorsDraft.length - 1}
+                          onClick={() => {
+                            setSponsorsDraft(moveItem(sponsorsDraft, idx, 1));
+                            markDirty("partners");
+                          }}
+                          className="p-1.5 rounded-lg bg-white border border-[#091529]/20 disabled:opacity-30 cursor-pointer"
+                        >
+                          <FaArrowDown className="w-2.5 h-2.5" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setSponsorsDraft(sponsorsDraft.filter((s) => s.id !== p.id));
+                            markDirty("partners");
+                          }}
+                          className="p-2 rounded-lg bg-red-50 border border-red-300 text-red-600 cursor-pointer"
+                        >
+                          <FaTrash className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="url"
+                          value={p.logo || ""}
+                          onChange={(e) => {
+                            const n = [...sponsorsDraft];
+                            n[idx] = { ...p, logo: e.target.value };
+                            setSponsorsDraft(n);
+                            markDirty("partners");
+                          }}
+                          placeholder="Logo URL (optional)"
+                          className="px-2.5 py-1 rounded-lg bg-white border border-[#091529]/20 text-xs"
+                        />
+                        <input
+                          type="url"
+                          value={p.website || ""}
+                          onChange={(e) => {
+                            const n = [...sponsorsDraft];
+                            n[idx] = { ...p, website: e.target.value };
+                            setSponsorsDraft(n);
+                            markDirty("partners");
+                          }}
+                          placeholder="Website URL (optional)"
+                          className="px-2.5 py-1 rounded-lg bg-white border border-[#091529]/20 text-xs"
+                        />
+                      </div>
                     </div>
                   );
                 })}
@@ -2823,33 +4358,158 @@ export default function AdminCMSPage() {
           {tab === "tracks" && (
             <div className="space-y-5">
               <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-display text-3xl uppercase text-[#091529]">ECS Core Tracks</h2>
-                  <button onClick={() => void optimisticSave("features", featuresDraft, site.features, "Tracks saved", { clearDirtyTab: "tracks" })} className="crav-sticker-sm px-4 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer">Save</button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-3xl uppercase text-[#091529]">
+                    ECS Core Tracks
+                  </h2>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => {
+                        setFeaturesDraft([
+                          ...featuresDraft,
+                          { title: "New Track", description: "", icon: "bolt" },
+                        ]);
+                        markDirty("tracks");
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#091529] text-[#F2A900] text-xs font-bold cursor-pointer"
+                    >
+                      <FaPlus className="w-3 h-3" /> Add Track
+                    </button>
+                    <button
+                      onClick={() =>
+                        void optimisticSave("features", featuresDraft, site.features, "Tracks saved", {
+                          clearDirtyTab: "tracks",
+                        })
+                      }
+                      className="crav-sticker-sm px-4 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {featuresDraft.map((feat, idx) => (
-                    <div key={idx} className="border-2 border-[#091529]/15 bg-[#F4F7FC] rounded-2xl p-4 space-y-2">
-                      <input type="text" value={feat.title} onChange={(e) => { const n = [...featuresDraft]; n[idx] = { ...feat, title: e.target.value }; setFeaturesDraft(n); markDirty("tracks"); }} className="w-full px-3 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-sm font-bold" />
-                      <textarea rows={2} value={feat.description} onChange={(e) => { const n = [...featuresDraft]; n[idx] = { ...feat, description: e.target.value }; setFeaturesDraft(n); markDirty("tracks"); }} className="w-full px-3 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-xs" />
+                    <div
+                      key={idx}
+                      className="border-2 border-[#091529]/15 bg-[#F4F7FC] rounded-2xl p-4 space-y-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={feat.title}
+                          onChange={(e) => {
+                            const n = [...featuresDraft];
+                            n[idx] = { ...feat, title: e.target.value };
+                            setFeaturesDraft(n);
+                            markDirty("tracks");
+                          }}
+                          className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-sm font-bold"
+                        />
+                        <button
+                          disabled={idx === 0}
+                          onClick={() => {
+                            setFeaturesDraft(moveItem(featuresDraft, idx, -1));
+                            markDirty("tracks");
+                          }}
+                          className="p-1.5 rounded-lg bg-white border border-[#091529]/20 disabled:opacity-30 cursor-pointer"
+                        >
+                          <FaArrowUp className="w-2.5 h-2.5" />
+                        </button>
+                        <button
+                          disabled={idx === featuresDraft.length - 1}
+                          onClick={() => {
+                            setFeaturesDraft(moveItem(featuresDraft, idx, 1));
+                            markDirty("tracks");
+                          }}
+                          className="p-1.5 rounded-lg bg-white border border-[#091529]/20 disabled:opacity-30 cursor-pointer"
+                        >
+                          <FaArrowDown className="w-2.5 h-2.5" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setFeaturesDraft(featuresDraft.filter((_, i) => i !== idx));
+                            markDirty("tracks");
+                          }}
+                          className="p-1.5 rounded-lg bg-red-50 border border-red-300 text-red-600 cursor-pointer"
+                        >
+                          <FaTrash className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={feat.description}
+                        onChange={(e) => {
+                          const n = [...featuresDraft];
+                          n[idx] = { ...feat, description: e.target.value };
+                          setFeaturesDraft(n);
+                          markDirty("tracks");
+                        }}
+                        className="w-full px-3 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-xs"
+                      />
                     </div>
                   ))}
                 </div>
               </div>
               <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
                 <div className="flex items-center justify-between">
-                  <h2 className="font-display text-3xl uppercase text-[#091529]">Tech Stack Marquee</h2>
-                  <button onClick={() => void optimisticSave("techStack", stackDraft, site.techStack, "Tech stack saved", { clearDirtyTab: "tracks" })} className="crav-sticker-sm px-4 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer">Save</button>
+                  <h2 className="font-display text-3xl uppercase text-[#091529]">
+                    Tech Stack Marquee
+                  </h2>
+                  <button
+                    onClick={() =>
+                      void optimisticSave("techStack", stackDraft, site.techStack, "Tech stack saved", {
+                        clearDirtyTab: "tracks",
+                      })
+                    }
+                    className="crav-sticker-sm px-4 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer"
+                  >
+                    Save
+                  </button>
                 </div>
                 <div className="flex gap-2 max-w-md">
-                  <input type="text" value={newTech} onChange={(e) => setNewTech(e.target.value)} placeholder="Add tool (e.g. STM32)" className="flex-1 px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
-                  <button onClick={() => { if (!newTech.trim()) return; setStackDraft([...stackDraft, newTech.trim()]); setNewTech(""); markDirty("tracks"); }} className="px-4 py-2 rounded-full bg-[#091529] text-[#F2A900] text-xs font-bold cursor-pointer">Add</button>
+                  <input
+                    type="text"
+                    value={newTech}
+                    onChange={(e) => setNewTech(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && newTech.trim()) {
+                        e.preventDefault();
+                        setStackDraft([...stackDraft, newTech.trim()]);
+                        setNewTech("");
+                        markDirty("tracks");
+                      }
+                    }}
+                    placeholder="Add tool (e.g. STM32)"
+                    className="flex-1 px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                  />
+                  <button
+                    onClick={() => {
+                      if (!newTech.trim()) return;
+                      setStackDraft([...stackDraft, newTech.trim()]);
+                      setNewTech("");
+                      markDirty("tracks");
+                    }}
+                    className="px-4 py-2 rounded-full bg-[#091529] text-[#F2A900] text-xs font-bold cursor-pointer"
+                  >
+                    Add
+                  </button>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {stackDraft.map((item, idx) => (
-                    <span key={`${item}-${idx}`} className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E4ECFA] border border-[#091529]/25 text-xs font-bold">
+                    <span
+                      key={`${item}-${idx}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E4ECFA] border border-[#091529]/25 text-xs font-bold"
+                    >
                       {item}
-                      <button onClick={() => { setStackDraft(stackDraft.filter((_, i) => i !== idx)); markDirty("tracks"); }} className="text-[#43526B] hover:text-red-600 cursor-pointer"><FaTimes className="w-2.5 h-2.5" /></button>
+                      <button
+                        onClick={() => {
+                          setStackDraft(stackDraft.filter((_, i) => i !== idx));
+                          markDirty("tracks");
+                        }}
+                        className="text-[#43526B] hover:text-red-600 cursor-pointer"
+                      >
+                        <FaTimes className="w-2.5 h-2.5" />
+                      </button>
                     </span>
                   ))}
                 </div>
@@ -2860,66 +4520,241 @@ export default function AdminCMSPage() {
           {/* CLUB INFO */}
           {tab === "info" && (
             <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-3xl uppercase text-[#091529]">Club Info &amp; Contact</h2>
-                <button onClick={() => void optimisticSave("siteInfo", infoDraft, site.siteInfo, "Club info saved", { clearDirtyTab: "info" })} className="crav-sticker-sm px-5 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer">Save</button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-3xl uppercase text-[#091529]">
+                  Club Info &amp; Contact
+                </h2>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => {
+                      const card = [
+                        "The Elite Club · Dept. of ECS, AIKTC",
+                        `📍 ${infoDraft.address}`,
+                        `📞 ${infoDraft.phone}`,
+                        `📧 ${infoDraft.email}`,
+                        `📸 ${infoDraft.instagramHandle} (${infoDraft.instagramUrl})`,
+                      ].join("\n");
+                      void copyText(card, "Contact card copied!");
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer"
+                  >
+                    <FaCopy className="w-3 h-3" /> Copy card
+                  </button>
+                  <button
+                    onClick={() =>
+                      void optimisticSave("siteInfo", infoDraft, site.siteInfo, "Club info saved", {
+                        clearDirtyTab: "info",
+                      })
+                    }
+                    className="crav-sticker-sm px-5 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer"
+                  >
+                    Save
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold mb-1">Instagram handle</label>
-                  <input type="text" value={infoDraft.instagramHandle} onChange={(e) => { setInfoDraft({ ...infoDraft, instagramHandle: e.target.value }); markDirty("info"); }} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                  <input
+                    type="text"
+                    value={infoDraft.instagramHandle}
+                    onChange={(e) => {
+                      setInfoDraft({ ...infoDraft, instagramHandle: e.target.value });
+                      markDirty("info");
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">Instagram URL</label>
-                  <input type="url" value={infoDraft.instagramUrl} onChange={(e) => { setInfoDraft({ ...infoDraft, instagramUrl: e.target.value }); markDirty("info"); }} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                  <input
+                    type="url"
+                    value={infoDraft.instagramUrl}
+                    onChange={(e) => {
+                      setInfoDraft({ ...infoDraft, instagramUrl: e.target.value });
+                      markDirty("info");
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">Phone</label>
-                  <input type="text" value={infoDraft.phone} onChange={(e) => { setInfoDraft({ ...infoDraft, phone: e.target.value }); markDirty("info"); }} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                  <input
+                    type="text"
+                    value={infoDraft.phone}
+                    onChange={(e) => {
+                      setInfoDraft({ ...infoDraft, phone: e.target.value });
+                      markDirty("info");
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">Email</label>
-                  <input type="email" value={infoDraft.email} onChange={(e) => { setInfoDraft({ ...infoDraft, email: e.target.value }); markDirty("info"); }} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                  <input
+                    type="email"
+                    value={infoDraft.email}
+                    onChange={(e) => {
+                      setInfoDraft({ ...infoDraft, email: e.target.value });
+                      markDirty("info");
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                  />
                 </div>
               </div>
               <div>
                 <label className="block text-xs font-bold mb-1">Campus address</label>
-                <input type="text" value={infoDraft.address} onChange={(e) => { setInfoDraft({ ...infoDraft, address: e.target.value }); markDirty("info"); }} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                <input
+                  type="text"
+                  value={infoDraft.address}
+                  onChange={(e) => {
+                    setInfoDraft({ ...infoDraft, address: e.target.value });
+                    markDirty("info");
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                />
               </div>
               <div>
                 <label className="block text-xs font-bold mb-1">Footer tagline</label>
-                <textarea rows={2} value={infoDraft.tagline} onChange={(e) => { setInfoDraft({ ...infoDraft, tagline: e.target.value }); markDirty("info"); }} className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm" />
+                <textarea
+                  rows={2}
+                  value={infoDraft.tagline}
+                  onChange={(e) => {
+                    setInfoDraft({ ...infoDraft, tagline: e.target.value });
+                    markDirty("info");
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                />
               </div>
             </div>
           )}
 
           {/* BACKUP */}
           {tab === "backup" && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
-                <h2 className="font-display text-3xl uppercase text-[#091529]">Export</h2>
-                <div className="flex flex-col gap-2.5">
-                  <button onClick={handleExportBackup} className="crav-sticker-sm w-full py-2.5 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer flex items-center justify-center gap-2"><FaDownload /> Download JSON Backup</button>
-                  <button onClick={handleExportTeamCsv} className="w-full py-2.5 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer flex items-center justify-center gap-2"><FaFileCsv /> Export Team CSV</button>
-                  <button onClick={handleExportEventsCsv} className="w-full py-2.5 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer flex items-center justify-center gap-2"><FaFileCsv /> Export Events CSV</button>
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
+                  <h2 className="font-display text-3xl uppercase text-[#091529]">Export</h2>
+                  <div className="flex flex-col gap-2.5">
+                    <button
+                      onClick={handleExportBackup}
+                      className="crav-sticker-sm w-full py-2.5 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <FaDownload /> Download Full JSON Backup
+                    </button>
+                    <button
+                      onClick={handleExportTeamCsv}
+                      className="w-full py-2.5 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <FaFileCsv /> Export Team CSV
+                    </button>
+                    <button
+                      onClick={handleExportEventsCsv}
+                      className="w-full py-2.5 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <FaFileCsv /> Export Events CSV
+                    </button>
+                    <button
+                      onClick={handleExportPartnersCsv}
+                      className="w-full py-2.5 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <FaFileCsv /> Export Partners CSV
+                    </button>
+                    <button
+                      onClick={handleExportLogCsv}
+                      className="w-full py-2.5 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <FaHistory /> Export Activity Log CSV
+                    </button>
+                  </div>
                 </div>
-              </div>
-              <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
-                <h2 className="font-display text-3xl uppercase text-[#091529]">Restore</h2>
-                <input ref={backupInputRef} type="file" accept="application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleBackupFilePick(f); e.target.value = ""; }} />
-                <button onClick={() => backupInputRef.current?.click()} className="crav-sticker-sm w-full py-2.5 rounded-full bg-[#F2A900] text-[#091529] text-xs font-extrabold uppercase cursor-pointer flex items-center justify-center gap-2">
-                  <FaFileImport /> Select JSON Backup
-                </button>
-                {importPreview && (
-                  <div className="rounded-2xl bg-[#E0F5F9] border-2 border-[#091529] p-4 space-y-2 text-xs">
-                    <p className="font-extrabold">{importPreview.fileName}</p>
-                    <p>{importPreview.summary.join(", ")}</p>
-                    <div className="flex gap-2">
-                      <button onClick={() => void handleConfirmImport()} className="px-3 py-1.5 rounded-full bg-[#1246B5] text-white font-bold cursor-pointer">Restore now</button>
-                      <button onClick={() => setImportPreview(null)} className="px-3 py-1.5 rounded-full bg-white border border-[#091529]/30 font-bold cursor-pointer">Cancel</button>
+                <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
+                  <h2 className="font-display text-3xl uppercase text-[#091529]">Restore</h2>
+                  <input
+                    ref={backupInputRef}
+                    type="file"
+                    accept="application/json"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleBackupFilePick(f);
+                      e.target.value = "";
+                    }}
+                  />
+                  <button
+                    onClick={() => backupInputRef.current?.click()}
+                    className="crav-sticker-sm w-full py-2.5 rounded-full bg-[#F2A900] text-[#091529] text-xs font-extrabold uppercase cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    <FaFileImport /> Select JSON Backup
+                  </button>
+                  {importPreview && (
+                    <div className="rounded-2xl bg-[#E0F5F9] border-2 border-[#091529] p-4 space-y-2 text-xs">
+                      <p className="font-extrabold">{importPreview.fileName}</p>
+                      <p>{importPreview.summary.join(", ")}</p>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => void handleConfirmImport()}
+                          className="px-3 py-1.5 rounded-full bg-[#1246B5] text-white font-bold cursor-pointer"
+                        >
+                          Restore now
+                        </button>
+                        <button
+                          onClick={() => setImportPreview(null)}
+                          className="px-3 py-1.5 rounded-full bg-white border border-[#091529]/30 font-bold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="pt-3 border-t border-[#091529]/10">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#43526B] mb-2">
+                      Section JSON Exports
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={() => handleExportSectionJson("events", eventsDraft)}
+                        className="px-3 py-1 rounded-full bg-[#E4ECFA] text-[11px] font-bold cursor-pointer"
+                      >
+                        Events
+                      </button>
+                      <button
+                        onClick={() => handleExportSectionJson("teamMembers", teamDraft)}
+                        className="px-3 py-1 rounded-full bg-[#E4ECFA] text-[11px] font-bold cursor-pointer"
+                      >
+                        Team
+                      </button>
+                      <button
+                        onClick={() => handleExportSectionJson("faqs", faqsDraft)}
+                        className="px-3 py-1 rounded-full bg-[#E4ECFA] text-[11px] font-bold cursor-pointer"
+                      >
+                        FAQs
+                      </button>
+                      <button
+                        onClick={() => handleExportSectionJson("sponsors", sponsorsDraft)}
+                        className="px-3 py-1 rounded-full bg-[#E4ECFA] text-[11px] font-bold cursor-pointer"
+                      >
+                        Partners
+                      </button>
                     </div>
                   </div>
-                )}
+                </div>
+              </div>
+              <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-5 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-[#43526B] font-medium flex items-center gap-2">
+                  <FaBroom className="w-4 h-4 text-[#1246B5]" />
+                  <span>Clear local editor draft caches (event &amp; member drafts saved in this browser).</span>
+                </div>
+                <button
+                  onClick={() => {
+                    localStorage.removeItem("elite_draft_event");
+                    localStorage.removeItem("elite_draft_member");
+                    pushToast("info", "Cleared local editor draft cache.");
+                  }}
+                  className="px-3.5 py-1.5 rounded-full border-2 border-[#091529]/25 text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer"
+                >
+                  Clear local drafts
+                </button>
               </div>
             </div>
           )}
@@ -2930,19 +4765,49 @@ export default function AdminCMSPage() {
       {isCurrentTabDirty && (
         <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 bg-[#091529] text-[#F4F7FC] border-2 border-[#F2A900] rounded-full px-5 py-2.5 shadow-[4px_4px_0px_0px_#1246B5] flex items-center gap-4 text-xs font-bold">
           <span className="text-[#F2A900]">Unsaved changes</span>
-          <button onClick={() => discardTab(tab)} className="underline hover:text-white cursor-pointer">Discard</button>
+          <button
+            onClick={() => discardTab(tab)}
+            className="underline hover:text-white cursor-pointer"
+          >
+            Discard
+          </button>
           <button
             onClick={() => {
-              if (tab === "faqs") void optimisticSave("faqs", faqsDraft, site.faqs, "FAQs saved", { clearDirtyTab: "faqs" });
-              if (tab === "partners") void optimisticSave("sponsors", sponsorsDraft, site.sponsors, "Partners saved", { clearDirtyTab: "partners" });
+              if (tab === "faqs")
+                void optimisticSave("faqs", faqsDraft, site.faqs, "FAQs saved", {
+                  clearDirtyTab: "faqs",
+                });
+              if (tab === "partners")
+                void optimisticSave("sponsors", sponsorsDraft, site.sponsors, "Partners saved", {
+                  clearDirtyTab: "partners",
+                });
               if (tab === "tracks") {
-                void optimisticSave("features", featuresDraft, site.features, "Tracks saved", { clearDirtyTab: "tracks" });
-                void optimisticSave("techStack", stackDraft, site.techStack, "Stack saved", { clearDirtyTab: "tracks" });
+                void optimisticSave("features", featuresDraft, site.features, "Tracks saved", {
+                  clearDirtyTab: "tracks",
+                });
+                void optimisticSave("techStack", stackDraft, site.techStack, "Stack saved", {
+                  clearDirtyTab: "tracks",
+                });
               }
-              if (tab === "info") void optimisticSave("siteInfo", infoDraft, site.siteInfo, "Club info saved", { clearDirtyTab: "info" });
+              if (tab === "info")
+                void optimisticSave("siteInfo", infoDraft, site.siteInfo, "Club info saved", {
+                  clearDirtyTab: "info",
+                });
               if (tab === "banner") {
-                void optimisticSave("announcement", bannerDraft, site.announcement, "Banner updated", { clearDirtyTab: "banner" });
-                void optimisticSave("maintenance", maintenanceDraft, site.maintenance, "Notice saved", { clearDirtyTab: "banner" });
+                void optimisticSave(
+                  "announcement",
+                  bannerDraft,
+                  site.announcement,
+                  "Banner updated",
+                  { clearDirtyTab: "banner" }
+                );
+                void optimisticSave(
+                  "maintenance",
+                  maintenanceDraft,
+                  site.maintenance,
+                  "Notice saved",
+                  { clearDirtyTab: "banner" }
+                );
               }
             }}
             className="px-3 py-1 rounded-full bg-[#F2A900] text-[#091529] font-extrabold cursor-pointer"
@@ -2958,7 +4823,11 @@ export default function AdminCMSPage() {
           <div
             key={t.id}
             className={`pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border-2 border-[#091529] shadow-[4px_4px_0px_0px_#091529] text-xs font-bold ${
-              t.type === "err" ? "bg-red-50 text-red-800" : t.type === "info" ? "bg-[#E4ECFA] text-[#091529]" : "bg-[#E0F5F9] text-[#091529]"
+              t.type === "err"
+                ? "bg-red-50 text-red-800"
+                : t.type === "info"
+                ? "bg-[#E4ECFA] text-[#091529]"
+                : "bg-[#E0F5F9] text-[#091529]"
             }`}
           >
             <span className="truncate">{t.text}</span>
@@ -2974,7 +4843,10 @@ export default function AdminCMSPage() {
                   {t.undoLabel || "Undo"}
                 </button>
               )}
-              <button onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))} className="opacity-60 hover:opacity-100 cursor-pointer">
+              <button
+                onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
+                className="opacity-60 hover:opacity-100 cursor-pointer"
+              >
                 <FaTimes className="w-3 h-3" />
               </button>
             </div>
@@ -2988,7 +4860,9 @@ export default function AdminCMSPage() {
           <div className="bg-white rounded-3xl border-2 border-[#091529] shadow-[8px_8px_0px_0px_#091529] w-full max-w-lg p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-2xl uppercase text-[#091529]">Bulk Paste Members</h3>
-              <button onClick={() => setBulkImportOpen(false)} className="cursor-pointer"><FaTimes /></button>
+              <button onClick={() => setBulkImportOpen(false)} className="cursor-pointer">
+                <FaTimes />
+              </button>
             </div>
             <p className="text-xs text-[#43526B]">
               Paste one member per line: <code>Name, Role, Year, Gen</code>
@@ -3000,7 +4874,10 @@ export default function AdminCMSPage() {
               placeholder={"Aarav Patil, Technical Lead, Third Year, 2\nSara Khan, Design Head, Second Year, 2"}
               className="w-full px-3 py-2 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/25 text-xs font-mono"
             />
-            <button onClick={handleBulkPasteMembers} className="crav-sticker-sm w-full py-2.5 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer">
+            <button
+              onClick={handleBulkPasteMembers}
+              className="crav-sticker-sm w-full py-2.5 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer"
+            >
               Import Members
             </button>
           </div>
@@ -3014,38 +4891,102 @@ export default function AdminCMSPage() {
             <div className="p-4 border-b-2 border-[#091529]/10 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={assignModal.url} alt="" className="w-10 h-10 rounded-xl object-cover border-2 border-[#091529] shrink-0" />
-                <h3 className="font-display text-2xl uppercase text-[#091529] truncate">Assign Image</h3>
+                <img
+                  src={assignModal.url}
+                  alt=""
+                  className="w-10 h-10 rounded-xl object-cover border-2 border-[#091529] shrink-0"
+                />
+                <h3 className="font-display text-2xl uppercase text-[#091529] truncate">
+                  Assign Image
+                </h3>
               </div>
-              <button onClick={() => setAssignModal(null)} className="cursor-pointer"><FaTimes /></button>
+              <button onClick={() => setAssignModal(null)} className="cursor-pointer">
+                <FaTimes />
+              </button>
             </div>
             <div className="p-4 border-b border-[#091529]/10 space-y-2.5">
               <div className="flex gap-2">
-                <button onClick={() => setAssignModal({ ...assignModal, targetType: "team", search: "" })} className={`flex-1 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${assignModal.targetType === "team" ? "bg-[#1246B5] text-white" : "bg-[#E4ECFA]"}`}>Team ({teamDraft.length})</button>
-                <button onClick={() => setAssignModal({ ...assignModal, targetType: "events", search: "" })} className={`flex-1 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${assignModal.targetType === "events" ? "bg-[#1246B5] text-white" : "bg-[#E4ECFA]"}`}>Events ({eventsDraft.length})</button>
+                <button
+                  onClick={() =>
+                    setAssignModal({ ...assignModal, targetType: "team", search: "" })
+                  }
+                  className={`flex-1 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                    assignModal.targetType === "team" ? "bg-[#1246B5] text-white" : "bg-[#E4ECFA]"
+                  }`}
+                >
+                  Team ({teamDraft.length})
+                </button>
+                <button
+                  onClick={() =>
+                    setAssignModal({ ...assignModal, targetType: "events", search: "" })
+                  }
+                  className={`flex-1 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                    assignModal.targetType === "events" ? "bg-[#1246B5] text-white" : "bg-[#E4ECFA]"
+                  }`}
+                >
+                  Events ({eventsDraft.length})
+                </button>
               </div>
-              <input type="text" autoFocus value={assignModal.search} onChange={(e) => setAssignModal({ ...assignModal, search: e.target.value })} placeholder="Search..." className="w-full px-3 py-2 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/25 text-sm" />
+              <input
+                type="text"
+                autoFocus
+                value={assignModal.search}
+                onChange={(e) => setAssignModal({ ...assignModal, search: e.target.value })}
+                placeholder="Search..."
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/25 text-sm"
+              />
             </div>
             <div className="overflow-y-auto divide-y divide-[#091529]/10 flex-1">
               {assignModal.targetType === "team"
-                ? teamDraft.filter((m) => !assignModal.search.trim() || m.name.toLowerCase().includes(assignModal.search.toLowerCase()) || m.role.toLowerCase().includes(assignModal.search.toLowerCase())).map((m) => (
-                    <button key={m.id} onClick={() => handleAssignFromLibrary(assignModal.url, "team", m.id, m.name)} className="w-full px-4 py-3 flex items-center justify-between hover:bg-[#E4ECFA] text-left cursor-pointer">
-                      <div>
-                        <p className="text-sm font-bold text-[#091529]">{m.name}</p>
-                        <p className="text-xs text-[#43526B]">{m.role} · Gen-{m.generation}</p>
-                      </div>
-                      <span className="text-xs font-extrabold text-[#1246B5] flex items-center gap-1"><FaUserCheck className="w-3 h-3" /> Assign</span>
-                    </button>
-                  ))
-                : eventsDraft.filter((e) => !assignModal.search.trim() || e.title.toLowerCase().includes(assignModal.search.toLowerCase())).map((e) => (
-                    <button key={e.id} onClick={() => handleAssignFromLibrary(assignModal.url, "events", e.id, e.title)} className="w-full px-4 py-3 flex items-center justify-between hover:bg-[#E4ECFA] text-left cursor-pointer">
-                      <div>
-                        <p className="text-sm font-bold text-[#091529]">{e.title}</p>
-                        <p className="text-xs text-[#43526B]">{e.date} · {e.type}</p>
-                      </div>
-                      <span className="text-xs font-extrabold text-[#1246B5]">Assign</span>
-                    </button>
-                  ))}
+                ? teamDraft
+                    .filter(
+                      (m) =>
+                        !assignModal.search.trim() ||
+                        m.name.toLowerCase().includes(assignModal.search.toLowerCase()) ||
+                        m.role.toLowerCase().includes(assignModal.search.toLowerCase())
+                    )
+                    .map((m) => (
+                      <button
+                        key={m.id}
+                        onClick={() =>
+                          handleAssignFromLibrary(assignModal.url, "team", m.id, m.name)
+                        }
+                        className="w-full px-4 py-3 flex items-center justify-between hover:bg-[#E4ECFA] text-left cursor-pointer"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-[#091529]">{m.name}</p>
+                          <p className="text-xs text-[#43526B]">
+                            {m.role} · Gen-{m.generation}
+                          </p>
+                        </div>
+                        <span className="text-xs font-extrabold text-[#1246B5] flex items-center gap-1">
+                          <FaUserCheck className="w-3 h-3" /> Assign
+                        </span>
+                      </button>
+                    ))
+                : eventsDraft
+                    .filter(
+                      (e) =>
+                        !assignModal.search.trim() ||
+                        e.title.toLowerCase().includes(assignModal.search.toLowerCase())
+                    )
+                    .map((e) => (
+                      <button
+                        key={e.id}
+                        onClick={() =>
+                          handleAssignFromLibrary(assignModal.url, "events", e.id, e.title)
+                        }
+                        className="w-full px-4 py-3 flex items-center justify-between hover:bg-[#E4ECFA] text-left cursor-pointer"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-[#091529]">{e.title}</p>
+                          <p className="text-xs text-[#43526B]">
+                            {e.date} · {e.type}
+                          </p>
+                        </div>
+                        <span className="text-xs font-extrabold text-[#1246B5]">Assign</span>
+                      </button>
+                    ))}
             </div>
           </div>
         </div>
@@ -3056,22 +4997,40 @@ export default function AdminCMSPage() {
         <div className="fixed inset-0 z-50 bg-[#091529]/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl border-2 border-[#091529] shadow-[8px_8px_0px_0px_#091529] w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
             <div className="p-4 border-b-2 border-[#091529]/10 flex items-center justify-between gap-2">
-              <h3 className="font-display text-2xl uppercase text-[#091529]">Pick from Library</h3>
+              <h3 className="font-display text-2xl uppercase text-[#091529]">
+                Pick from Library
+              </h3>
               <div className="flex items-center gap-2">
                 {(["team", "events"] as MediaFolder[]).map((f) => (
-                  <button key={f} onClick={() => setPickerModal({ ...pickerModal, folder: f })} className={`px-3 py-1 rounded-full text-xs font-bold capitalize cursor-pointer ${pickerModal.folder === f ? "bg-[#1246B5] text-white" : "bg-[#E4ECFA]"}`}>{f}/</button>
+                  <button
+                    key={f}
+                    onClick={() => setPickerModal({ ...pickerModal, folder: f })}
+                    className={`px-3 py-1 rounded-full text-xs font-bold capitalize cursor-pointer ${
+                      pickerModal.folder === f ? "bg-[#1246B5] text-white" : "bg-[#E4ECFA]"
+                    }`}
+                  >
+                    {f}/
+                  </button>
                 ))}
-                <button onClick={() => setPickerModal(null)} className="cursor-pointer"><FaTimes /></button>
+                <button onClick={() => setPickerModal(null)} className="cursor-pointer">
+                  <FaTimes />
+                </button>
               </div>
             </div>
             <div className="p-4 overflow-y-auto flex-1 grid grid-cols-2 sm:grid-cols-3 gap-3">
               {allMedia[pickerModal.folder].map((item) => (
-                <button key={item.url} onClick={() => pickerModal.onSelect(item.url)} className="border-2 border-[#091529]/20 rounded-2xl overflow-hidden hover:border-[#1246B5] text-left cursor-pointer">
+                <button
+                  key={item.url}
+                  onClick={() => pickerModal.onSelect(item.url)}
+                  className="border-2 border-[#091529]/20 rounded-2xl overflow-hidden hover:border-[#1246B5] text-left cursor-pointer"
+                >
                   <div className="h-28 w-full bg-[#E4ECFA]">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={item.url} alt="" className="w-full h-full object-cover" />
                   </div>
-                  <p className="px-2 py-1.5 text-[11px] font-bold truncate">{item.pathname.split("/").pop()}</p>
+                  <p className="px-2 py-1.5 text-[11px] font-bold truncate">
+                    {item.pathname.split("/").pop()}
+                  </p>
                 </button>
               ))}
             </div>
@@ -3081,18 +5040,49 @@ export default function AdminCMSPage() {
 
       {/* LIGHTBOX */}
       {lightboxItem && (
-        <div onClick={() => setLightboxItem(null)} className="fixed inset-0 z-50 bg-[#091529]/85 backdrop-blur-xs flex items-center justify-center p-4 cursor-pointer">
-          <div onClick={(e) => e.stopPropagation()} className="max-w-3xl w-full bg-white rounded-3xl border-2 border-[#091529] overflow-hidden cursor-default">
+        <div
+          onClick={() => setLightboxItem(null)}
+          className="fixed inset-0 z-50 bg-[#091529]/85 backdrop-blur-xs flex items-center justify-center p-4 cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-3xl w-full bg-white rounded-3xl border-2 border-[#091529] overflow-hidden cursor-default"
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={lightboxItem.url} alt={lightboxItem.pathname} className="max-h-[70vh] w-full object-contain bg-[#F4F7FC]" />
+            <img
+              src={lightboxItem.url}
+              alt={lightboxItem.pathname}
+              className="max-h-[70vh] w-full object-contain bg-[#F4F7FC]"
+            />
             <div className="p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div>
                 <p className="font-bold text-[#091529]">{lightboxItem.pathname}</p>
                 <p className="text-[#43526B]">{formatBytes(lightboxItem.size)}</p>
               </div>
               <div className="flex gap-2">
-                <button onClick={() => void copyText(lightboxItem.url, "URL copied")} className="px-3 py-1.5 rounded-full bg-[#1246B5] text-white font-bold cursor-pointer">Copy URL</button>
-                <button onClick={() => setLightboxItem(null)} className="px-3 py-1.5 rounded-full bg-[#E4ECFA] font-bold cursor-pointer">Close</button>
+                <button
+                  onClick={() =>
+                    void copyText(
+                      lightboxItem.pathname.split("/").pop() || lightboxItem.pathname,
+                      "Filename copied"
+                    )
+                  }
+                  className="px-3 py-1.5 rounded-full bg-[#F4F7FC] border border-[#091529]/25 font-bold cursor-pointer"
+                >
+                  Copy Name
+                </button>
+                <button
+                  onClick={() => void copyText(lightboxItem.url, "URL copied")}
+                  className="px-3 py-1.5 rounded-full bg-[#1246B5] text-white font-bold cursor-pointer"
+                >
+                  Copy URL
+                </button>
+                <button
+                  onClick={() => setLightboxItem(null)}
+                  className="px-3 py-1.5 rounded-full bg-[#E4ECFA] font-bold cursor-pointer"
+                >
+                  Close
+                </button>
               </div>
             </div>
           </div>
@@ -3101,36 +5091,140 @@ export default function AdminCMSPage() {
 
       {/* COMMAND PALETTE (Cmd/Ctrl + K) */}
       {quickJumpOpen && (
-        <div onClick={() => setQuickJumpOpen(false)} className="fixed inset-0 z-50 bg-[#091529]/50 backdrop-blur-xs flex items-start justify-center pt-20 p-4">
-          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-3xl border-2 border-[#091529] shadow-[8px_8px_0px_0px_#091529] w-full max-w-lg overflow-hidden">
+        <div
+          onClick={() => setQuickJumpOpen(false)}
+          className="fixed inset-0 z-50 bg-[#091529]/50 backdrop-blur-xs flex items-start justify-center pt-20 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl border-2 border-[#091529] shadow-[8px_8px_0px_0px_#091529] w-full max-w-lg overflow-hidden"
+          >
             <div className="p-3 border-b-2 border-[#091529]/10 flex items-center gap-2">
               <FaSearch className="w-4 h-4 text-[#1246B5] ml-1" />
-              <input type="text" autoFocus value={quickJumpQuery} onChange={(e) => setQuickJumpQuery(e.target.value)} placeholder="Jump to section, event, member, or action..." className="flex-1 text-sm font-medium focus:outline-none" />
-              <button onClick={() => setQuickJumpOpen(false)} className="text-xs font-bold text-[#43526B] px-2 cursor-pointer">Esc</button>
+              <input
+                type="text"
+                autoFocus
+                value={quickJumpQuery}
+                onChange={(e) => setQuickJumpQuery(e.target.value)}
+                placeholder="Jump to section, event, member, or action..."
+                className="flex-1 text-sm font-medium focus:outline-none"
+              />
+              <button
+                onClick={() => setQuickJumpOpen(false)}
+                className="text-xs font-bold text-[#43526B] px-2 cursor-pointer"
+              >
+                Esc
+              </button>
             </div>
             <div className="max-h-80 overflow-y-auto p-2 space-y-2">
               <div>
-                <p className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#43526B]">Quick Actions</p>
-                <button onClick={() => { setTab("events"); setEditingEvent({ id: Date.now(), title: "", date: "", time: "10:00 AM - 01:00 PM", venue: "", type: "Workshop", description: "", registrationLink: "", image: "", spots: 60, registered: 0, isPast: false, isDraft: true }); setQuickJumpOpen(false); }} className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold cursor-pointer">+ Create New Event</button>
-                <button onClick={() => { setTab("banner"); setQuickJumpOpen(false); }} className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold cursor-pointer">Manage Announcement Banner</button>
-                <button onClick={() => { handleExportBackup(); setQuickJumpOpen(false); }} className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold cursor-pointer">Download JSON Backup</button>
+                <p className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#43526B]">
+                  Quick Actions
+                </p>
+                <button
+                  onClick={() => {
+                    setTab("events");
+                    setEditingEvent({
+                      id: Date.now(),
+                      title: "",
+                      date: "",
+                      time: "10:00 AM - 01:00 PM",
+                      venue: "",
+                      type: "Workshop",
+                      description: "",
+                      registrationLink: "",
+                      image: "",
+                      spots: 60,
+                      registered: 0,
+                      isPast: false,
+                      isDraft: true,
+                    });
+                    setQuickJumpOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold cursor-pointer"
+                >
+                  + Create New Event
+                </button>
+                <button
+                  onClick={() => {
+                    setTab("team");
+                    setEditingMember({
+                      id: Date.now(),
+                      name: "",
+                      role: "Core Member",
+                      department: "Electronics & Computer Science Engineering",
+                      year: "Third Year",
+                      image: "",
+                      bio: "",
+                      gradient: "from-[#1246B5] to-[#2E6FF2]",
+                      isLead: false,
+                      generation: 2,
+                    });
+                    setQuickJumpOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold cursor-pointer"
+                >
+                  + Add Team Member
+                </button>
+                <button
+                  onClick={() => {
+                    setTab("banner");
+                    setQuickJumpOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold cursor-pointer"
+                >
+                  Manage Announcement Banner
+                </button>
+                <button
+                  onClick={() => {
+                    handleExportBackup();
+                    setQuickJumpOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold cursor-pointer"
+                >
+                  Download JSON Backup
+                </button>
               </div>
               {qjEvents.length > 0 && (
                 <div>
-                  <p className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#43526B]">Events</p>
+                  <p className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#43526B]">
+                    Events
+                  </p>
                   {qjEvents.map((ev) => (
-                    <button key={ev.id} onClick={() => { setTab("events"); setEditingEvent({ ...ev }); setQuickJumpOpen(false); setQuickJumpQuery(""); }} className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold flex justify-between cursor-pointer">
-                      <span className="truncate">{ev.title}</span><span className="text-[#43526B]">{ev.date}</span>
+                    <button
+                      key={ev.id}
+                      onClick={() => {
+                        setTab("events");
+                        setEditingEvent({ ...ev });
+                        setQuickJumpOpen(false);
+                        setQuickJumpQuery("");
+                      }}
+                      className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold flex justify-between cursor-pointer"
+                    >
+                      <span className="truncate">{ev.title}</span>
+                      <span className="text-[#43526B]">{ev.date}</span>
                     </button>
                   ))}
                 </div>
               )}
               {qjTeam.length > 0 && (
                 <div>
-                  <p className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#43526B]">Team</p>
+                  <p className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#43526B]">
+                    Team
+                  </p>
                   {qjTeam.map((m) => (
-                    <button key={m.id} onClick={() => { setTab("team"); setEditingMember({ ...m }); setQuickJumpOpen(false); setQuickJumpQuery(""); }} className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold flex justify-between cursor-pointer">
-                      <span className="truncate">{m.name}</span><span className="text-[#1246B5]">{m.role}</span>
+                    <button
+                      key={m.id}
+                      onClick={() => {
+                        setTab("team");
+                        setEditingMember({ ...m });
+                        setQuickJumpOpen(false);
+                        setQuickJumpQuery("");
+                      }}
+                      className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold flex justify-between cursor-pointer"
+                    >
+                      <span className="truncate">{m.name}</span>
+                      <span className="text-[#1246B5]">{m.role}</span>
                     </button>
                   ))}
                 </div>

@@ -115,6 +115,70 @@ const SiteContentContext = createContext<SiteContentState>({
   patchSection: () => {},
 });
 
+async function fetchMergedContent(): Promise<ContentShape | null> {
+  try {
+    const [contentRes, assignmentsRes, legacyEventsRes] = await Promise.all([
+      fetch("/api/content", { cache: "no-store" }),
+      fetch("/api/media/assignments", { cache: "no-store" }),
+      fetch("/api/events", { cache: "no-store" }),
+    ]);
+
+    const content = contentRes.ok ? await contentRes.json() : {};
+    const assignments = assignmentsRes.ok
+      ? await assignmentsRes.json()
+      : { team: {}, events: {} };
+    const legacyEventsJson = legacyEventsRes.ok ? await legacyEventsRes.json() : { events: [] };
+    const legacyEvents: Event[] = Array.isArray(legacyEventsJson?.events)
+      ? legacyEventsJson.events
+      : [];
+
+    const teamMap: Record<string, string> = assignments?.team || {};
+    const eventMap: Record<string, string> = assignments?.events || {};
+
+    const hasCmsEvents = Array.isArray(content?.events);
+    const baseEvents: Event[] = hasCmsEvents
+      ? content.events
+      : [...legacyEvents, ...defaultEvents];
+
+    const mergedEvents = baseEvents.map((ev) => ({
+      ...ev,
+      image: hasCmsEvents ? (ev.image ?? "") : eventMap[String(ev.id)] || ev.image || "",
+    }));
+
+    const hasCmsTeam = Array.isArray(content?.teamMembers);
+    const baseTeam: TeamMember[] = hasCmsTeam ? content.teamMembers : defaultTeamMembers;
+
+    const mergedTeam = baseTeam.map((m) => ({
+      ...m,
+      image: hasCmsTeam ? (m.image ?? "") : teamMap[String(m.id)] || m.image || "",
+    }));
+
+    return {
+      events: mergedEvents,
+      teamMembers: mergedTeam,
+      faqs: Array.isArray(content?.faqs) ? content.faqs : defaultFaqs,
+      sponsors: Array.isArray(content?.sponsors) ? content.sponsors : defaultSponsors,
+      features: Array.isArray(content?.features) ? content.features : defaultFeatures,
+      techStack: Array.isArray(content?.techStack) ? content.techStack : defaultTechStack,
+      siteInfo:
+        content?.siteInfo && typeof content.siteInfo === "object"
+          ? { ...defaultSiteInfo, ...content.siteInfo }
+          : defaultSiteInfo,
+      announcement:
+        content?.announcement && typeof content.announcement === "object"
+          ? { ...defaultAnnouncement, ...content.announcement }
+          : defaultAnnouncement,
+      maintenance:
+        content?.maintenance && typeof content.maintenance === "object"
+          ? { ...defaultMaintenance, ...content.maintenance }
+          : defaultMaintenance,
+      activityLog: Array.isArray(content?.activityLog) ? content.activityLog : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function SiteContentProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<ContentShape>(DEFAULT_STATE);
 
@@ -156,72 +220,19 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
   );
 
   const refreshContent = useCallback(async () => {
-    try {
-      const [contentRes, assignmentsRes, legacyEventsRes] = await Promise.all([
-        fetch("/api/content", { cache: "no-store" }),
-        fetch("/api/media/assignments", { cache: "no-store" }),
-        fetch("/api/events", { cache: "no-store" }),
-      ]);
-
-      const content = contentRes.ok ? await contentRes.json() : {};
-      const assignments = assignmentsRes.ok
-        ? await assignmentsRes.json()
-        : { team: {}, events: {} };
-      const legacyEventsJson = legacyEventsRes.ok ? await legacyEventsRes.json() : { events: [] };
-      const legacyEvents: Event[] = Array.isArray(legacyEventsJson?.events)
-        ? legacyEventsJson.events
-        : [];
-
-      const teamMap: Record<string, string> = assignments?.team || {};
-      const eventMap: Record<string, string> = assignments?.events || {};
-
-      const hasCmsEvents = Array.isArray(content?.events);
-      const baseEvents: Event[] = hasCmsEvents
-        ? content.events
-        : [...legacyEvents, ...defaultEvents];
-
-      const mergedEvents = baseEvents.map((ev) => ({
-        ...ev,
-        image: hasCmsEvents ? (ev.image ?? "") : eventMap[String(ev.id)] || ev.image || "",
-      }));
-
-      const hasCmsTeam = Array.isArray(content?.teamMembers);
-      const baseTeam: TeamMember[] = hasCmsTeam ? content.teamMembers : defaultTeamMembers;
-
-      const mergedTeam = baseTeam.map((m) => ({
-        ...m,
-        image: hasCmsTeam ? (m.image ?? "") : teamMap[String(m.id)] || m.image || "",
-      }));
-
-      setState({
-        events: mergedEvents,
-        teamMembers: mergedTeam,
-        faqs: Array.isArray(content?.faqs) ? content.faqs : defaultFaqs,
-        sponsors: Array.isArray(content?.sponsors) ? content.sponsors : defaultSponsors,
-        features: Array.isArray(content?.features) ? content.features : defaultFeatures,
-        techStack: Array.isArray(content?.techStack) ? content.techStack : defaultTechStack,
-        siteInfo:
-          content?.siteInfo && typeof content.siteInfo === "object"
-            ? { ...defaultSiteInfo, ...content.siteInfo }
-            : defaultSiteInfo,
-        announcement:
-          content?.announcement && typeof content.announcement === "object"
-            ? { ...defaultAnnouncement, ...content.announcement }
-            : defaultAnnouncement,
-        maintenance:
-          content?.maintenance && typeof content.maintenance === "object"
-            ? { ...defaultMaintenance, ...content.maintenance }
-            : defaultMaintenance,
-        activityLog: Array.isArray(content?.activityLog) ? content.activityLog : [],
-      });
-    } catch {
-      // Keep static defaults silently
-    }
+    const next = await fetchMergedContent();
+    if (next) setState(next);
   }, []);
 
   useEffect(() => {
-    void refreshContent();
-  }, [refreshContent]);
+    let cancelled = false;
+    fetchMergedContent().then((next) => {
+      if (!cancelled && next) setState(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <SiteContentContext.Provider

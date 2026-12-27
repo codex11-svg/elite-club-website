@@ -66,6 +66,7 @@ export interface Sponsor {
   name: string;
   tier: "Placement Partner" | "Recruiter" | "Training Partner" | "Platinum" | "Gold" | "Silver";
   logo: string;
+  website?: string;
 }
 
 export interface QuizQuestion {
