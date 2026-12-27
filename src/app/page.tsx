@@ -1,6 +1,7 @@
 import Hero from "@/components/sections/Hero";
 import Stats from "@/components/sections/Stats";
 import VibeCheck from "@/components/sections/VibeCheck";
+import BuildSpinner from "@/components/sections/BuildSpinner";
 import HotTakes from "@/components/sections/HotTakes";
 import Features from "@/components/sections/Features";
 import Events from "@/components/sections/Events";
@@ -17,6 +18,7 @@ export default function Home() {
       <Hero />
       <Stats />
       <VibeCheck />
+      <BuildSpinner />
       <HotTakes />
       <Features />
       <Events />

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { motion } from "framer-motion";
 import Image from "next/image";
 import { TeamMember } from "@/types";
@@ -33,6 +34,9 @@ const avatarColors = [
 ];
 
 export default function TeamCard({ member, index = 0, onImageClick }: TeamCardProps) {
+  const [imgError, setImgError] = useState(false);
+  const hasValidImage = Boolean(member.image) && !imgError;
+
   const initials = member.name
     .trim()
     .split(/\s+/)
@@ -58,17 +62,18 @@ export default function TeamCard({ member, index = 0, onImageClick }: TeamCardPr
       <div>
         <div className="flex items-start justify-between gap-2 mb-4">
           <div
-            onClick={() => member.image && onImageClick?.(member.image, member.name)}
+            onClick={() => hasValidImage && onImageClick?.(member.image, member.name)}
             className={`relative w-16 h-16 rounded-2xl overflow-hidden border-2 border-[#091529] flex items-center justify-center shrink-0 shadow-[3px_3px_0px_0px_#091529] ${avatarColor} ${
-              member.image ? "cursor-pointer hover:scale-105 transition-transform" : ""
+              hasValidImage ? "cursor-pointer hover:scale-105 transition-transform" : ""
             }`}
           >
-            {member.image ? (
+            {hasValidImage ? (
               <Image
                 src={member.image}
                 alt={member.name}
                 fill
                 className="object-cover"
+                onError={() => setImgError(true)}
               />
             ) : (
               <span className="font-display text-2xl tracking-wide leading-none">

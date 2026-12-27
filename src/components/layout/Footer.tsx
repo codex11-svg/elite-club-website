@@ -10,7 +10,7 @@ const footerLinks = {
     { label: "Home", href: "/" },
     { label: "About", href: "/about" },
     { label: "Events", href: "/events" },
-    { label: "Gallery", href: "/gallery" },
+    { label: "Team", href: "/team" },
   ],
   Generations: [
     { label: "Gen-2 · Current", href: "/team" },

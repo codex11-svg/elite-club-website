@@ -1,9 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { motion } from "framer-motion";
 import Image from "next/image";
 import Link from "next/link";
-import { FaCalendarAlt, FaClock, FaMapMarkerAlt, FaArrowRight } from "react-icons/fa";
+import { FaCalendarAlt, FaClock, FaMapMarkerAlt, FaArrowRight, FaBolt } from "react-icons/fa";
 import { Event } from "@/types";
 
 interface EventCardProps {
@@ -12,8 +13,16 @@ interface EventCardProps {
 }
 
 export default function EventCard({ event, index = 0 }: EventCardProps) {
+  const [imgError, setImgError] = useState(false);
+  const hasValidImage = Boolean(event.image) && !imgError;
+
   const capacity = event.spots ?? event.capacity ?? 100;
   const pct = Math.min(100, Math.round((event.registered / capacity) * 100));
+
+  const externalReg =
+    event.registrationLink && /^https?:\/\//i.test(event.registrationLink)
+      ? event.registrationLink
+      : null;
 
   return (
     <motion.div
@@ -24,16 +33,40 @@ export default function EventCard({ event, index = 0 }: EventCardProps) {
       className="crav-sticker bg-[#F4F7FC] rounded-3xl overflow-hidden flex flex-col justify-between h-full"
     >
       <div>
-        <div className="relative h-48 w-full overflow-hidden border-b-2 border-[#091529]">
-          <Image
-            src={event.image}
-            alt={event.title}
-            fill
-            className="object-cover hover:scale-105 transition-transform duration-500"
-          />
+        <div
+          className="relative h-48 w-full overflow-hidden border-b-2 border-[#091529] bg-[#1246B5]"
+          style={{
+            background: hasValidImage
+              ? undefined
+              : "linear-gradient(135deg, #0B2F80 0%, #1246B5 55%, #0E7C94 100%)",
+          }}
+        >
+          {hasValidImage ? (
+            <Image
+              src={event.image}
+              alt={event.title}
+              fill
+              className="object-cover hover:scale-105 transition-transform duration-500"
+              onError={() => setImgError(true)}
+            />
+          ) : (
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-[#F4F7FC] p-4 text-center">
+              <div className="w-12 h-12 rounded-2xl bg-[#F2A900] text-[#091529] border-2 border-[#091529] shadow-[3px_3px_0_0_#091529] flex items-center justify-center mb-2">
+                <FaBolt className="w-5 h-5" />
+              </div>
+              <span className="font-display text-2xl uppercase tracking-wide leading-none">
+                {event.type}
+              </span>
+            </div>
+          )}
           <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-[#F2A900] border-2 border-[#091529] shadow-[2px_2px_0_0_#091529] text-[10px] font-black uppercase tracking-wider text-[#091529]">
             {event.type}
           </span>
+          {event.isPast && (
+            <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-[#091529] border-2 border-[#F4F7FC] text-[10px] font-black uppercase tracking-wider text-[#F4F7FC]">
+              Past
+            </span>
+          )}
         </div>
 
         <div className="p-6">
@@ -75,13 +108,25 @@ export default function EventCard({ event, index = 0 }: EventCardProps) {
           </div>
         </div>
 
-        <Link
-          href="/join"
-          className="flex items-center justify-center gap-2 w-full py-2.5 rounded-full bg-[#091529] text-[#F4F7FC] text-xs font-bold uppercase tracking-wider border-2 border-[#091529] hover:bg-[#1246B5] transition-colors"
-        >
-          {event.isPast ? "Completed" : "Register Now"}
-          {!event.isPast && <FaArrowRight className="w-3 h-3" />}
-        </Link>
+        {externalReg && !event.isPast ? (
+          <a
+            href={externalReg}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-center gap-2 w-full py-2.5 rounded-full bg-[#091529] text-[#F4F7FC] text-xs font-bold uppercase tracking-wider border-2 border-[#091529] hover:bg-[#1246B5] transition-colors"
+          >
+            Register Now
+            <FaArrowRight className="w-3 h-3" />
+          </a>
+        ) : (
+          <Link
+            href="/join"
+            className="flex items-center justify-center gap-2 w-full py-2.5 rounded-full bg-[#091529] text-[#F4F7FC] text-xs font-bold uppercase tracking-wider border-2 border-[#091529] hover:bg-[#1246B5] transition-colors"
+          >
+            {event.isPast ? "Completed" : "Register Now"}
+            {!event.isPast && <FaArrowRight className="w-3 h-3" />}
+          </Link>
+        )}
       </div>
     </motion.div>
   );
