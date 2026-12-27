@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import type { NextRequest } from "next/server";
+import type { NextRequest, NextResponse } from "next/server";
 import { list } from "@vercel/blob";
 import type {
   AdminUserRecord,
@@ -9,6 +9,13 @@ import type {
 } from "@/lib/adminTypes";
 
 export const CONTENT_PATH = "meta/site-content.json";
+export const SESSION_COOKIE_NAME = "elite_admin_session";
+export const SESSION_TTL_SECONDS = 60 * 60 * 24; // 24 hours
+
+const SCRYPT_N = 16384;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const SCRYPT_KEYLEN = 64;
 
 export const ALL_PERMISSION_KEYS: RolePermissionKey[] = [
   "events",
@@ -34,14 +41,155 @@ export function hasBlobConfig(): boolean {
   );
 }
 
-export function hashSecret(password: string, salt: string): string {
-  return crypto.createHash("sha256").update(`${salt}:${password}`).digest("hex");
-}
-
 export function safeEqual(aStr: string, bStr: string): boolean {
   const a = Buffer.from(aStr);
   const b = Buffer.from(bStr);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Memory-hard scrypt password hashing (OWASP-recommended when Argon2id binary is unavailable).
+ * Stored format: `scrypt$16384$8$1$<hex>`
+ */
+export function hashSecret(password: string, salt: string): string {
+  const derived = crypto
+    .scryptSync(password, salt, SCRYPT_KEYLEN, {
+      N: SCRYPT_N,
+      r: SCRYPT_R,
+      p: SCRYPT_P,
+    })
+    .toString("hex");
+  return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${derived}`;
+}
+
+function legacySha256(password: string, salt: string): string {
+  return crypto.createHash("sha256").update(`${salt}:${password}`).digest("hex");
+}
+
+/**
+ * Dual-verifies a password against either scrypt or legacy SHA-256 hashes.
+ * Returns `needsRehash: true` when a legacy SHA-256 hash matched so the caller can upgrade it.
+ */
+export function verifySecret(
+  password: string,
+  salt: string,
+  storedHash: string
+): { match: boolean; needsRehash: boolean } {
+  if (!password || !salt || !storedHash) {
+    return { match: false, needsRehash: false };
+  }
+
+  if (storedHash.startsWith("scrypt$")) {
+    const parts = storedHash.split("$");
+    if (parts.length !== 5) return { match: false, needsRehash: false };
+    const n = Number(parts[1]);
+    const r = Number(parts[2]);
+    const p = Number(parts[3]);
+    const expectedHex = parts[4];
+    if (!Number.isFinite(n) || !Number.isFinite(r) || !Number.isFinite(p) || !expectedHex) {
+      return { match: false, needsRehash: false };
+    }
+    try {
+      const derivedHex = crypto
+        .scryptSync(password, salt, expectedHex.length / 2, { N: n, r, p })
+        .toString("hex");
+      return { match: safeEqual(derivedHex, expectedHex), needsRehash: false };
+    } catch {
+      return { match: false, needsRehash: false };
+    }
+  }
+
+  // Legacy SHA-256 fallback (transparently upgraded to scrypt on successful login)
+  const candidateLegacy = legacySha256(password, salt);
+  if (safeEqual(candidateLegacy, storedHash)) {
+    return { match: true, needsRehash: true };
+  }
+  return { match: false, needsRehash: false };
+}
+
+function getSessionSigningSecret(): string | null {
+  const secret = process.env.SESSION_SECRET || process.env.ADMIN_UPLOAD_KEY;
+  if (!secret || secret.trim().length < 6) return null;
+  // Derive a separate signing key so the raw ADMIN_UPLOAD_KEY is never used directly as the HMAC key
+  return crypto
+    .createHash("sha256")
+    .update(`elite-session-hmac:${secret.trim()}`)
+    .digest("hex");
+}
+
+export interface SignedSessionPayload {
+  id: string;
+  isOwner: boolean;
+  name: string;
+  roleLabel: string;
+  exp: number; // unix seconds
+}
+
+export function createSessionToken(session: AuthSessionInfo): string | null {
+  const key = getSessionSigningSecret();
+  if (!key) return null;
+  const payload: SignedSessionPayload = {
+    id: session.id,
+    isOwner: session.isOwner,
+    name: session.name,
+    roleLabel: session.roleLabel,
+    exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", key).update(payloadB64).digest("base64url");
+  return `${payloadB64}.${sig}`;
+}
+
+export function verifySessionToken(token?: string | null): SignedSessionPayload | null {
+  if (!token) return null;
+  const key = getSessionSigningSecret();
+  if (!key) return null;
+  const dot = token.indexOf(".");
+  if (dot <= 0) return null;
+  const payloadB64 = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  if (!payloadB64 || !sig) return null;
+
+  const expectedSig = crypto.createHmac("sha256", key).update(payloadB64).digest("base64url");
+  if (!safeEqual(sig, expectedSig)) return null;
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payloadB64, "base64url").toString("utf8")
+    ) as SignedSessionPayload;
+    if (!parsed || typeof parsed.exp !== "number" || !parsed.id) return null;
+    if (parsed.exp <= Math.floor(Date.now() / 1000)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function setSessionCookie(res: NextResponse, session: AuthSessionInfo): boolean {
+  const token = createSessionToken(session);
+  if (!token) return false;
+  res.cookies.set({
+    name: SESSION_COOKIE_NAME,
+    value: token,
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: SESSION_TTL_SECONDS,
+  });
+  return true;
+}
+
+export function clearSessionCookie(res: NextResponse): void {
+  res.cookies.set({
+    name: SESSION_COOKIE_NAME,
+    value: "",
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
 }
 
 export function isUserExpired(expiresAt?: string): boolean {
@@ -97,10 +245,33 @@ function buildMemberSession(user: AdminUserRecord): AuthSessionInfo {
   };
 }
 
-export function authorizeAdminRequest(
-  req: NextRequest,
+function buildOwnerSession(): AuthSessionInfo {
+  return {
+    isOwner: true,
+    id: "owner",
+    name: "Super Admin",
+    roleLabel: "Owner",
+    allowedSections: ALL_PERMISSION_KEYS,
+    canDelete: true,
+    draftOnly: false,
+    canExport: true,
+    readOnly: false,
+  };
+}
+
+export type AuthCheckResult =
+  | {
+      ok: true;
+      session: AuthSessionInfo;
+      rehashUser?: { id: string; password: string };
+    }
+  | { ok: false; status: number; error: string };
+
+export function authorizeCredentials(
+  providedKeyRaw: string,
+  providedUserRaw: string,
   current: SiteContentData
-): { ok: true; session: AuthSessionInfo } | { ok: false; status: number; error: string } {
+): AuthCheckResult {
   const expectedKey = process.env.ADMIN_UPLOAD_KEY;
   if (!expectedKey || expectedKey.trim().length < 6) {
     return {
@@ -110,8 +281,8 @@ export function authorizeAdminRequest(
     };
   }
 
-  const providedKey = (req.headers.get("x-admin-key") || "").trim();
-  const providedUser = (req.headers.get("x-admin-user") || "").trim();
+  const providedKey = providedKeyRaw.trim();
+  const providedUser = providedUserRaw.trim();
 
   if (!providedKey) {
     return { ok: false, status: 401, error: "Password required." };
@@ -132,15 +303,19 @@ export function authorizeAdminRequest(
 
     for (const user of matchedUsers) {
       if (!user?.passwordHash || !user?.salt) continue;
-      const candidateHash = hashSecret(providedKey, user.salt);
-      if (safeEqual(candidateHash, user.passwordHash)) {
+      const check = verifySecret(providedKey, user.salt, user.passwordHash);
+      if (check.match) {
         if (!user.active) {
           return { ok: false, status: 403, error: "Your access has been paused by the Admin." };
         }
         if (isUserExpired(user.expiresAt)) {
           return { ok: false, status: 403, error: "Your access key has expired. Contact the Admin." };
         }
-        return { ok: true, session: buildMemberSession(user) };
+        return {
+          ok: true,
+          session: buildMemberSession(user),
+          ...(check.needsRehash ? { rehashUser: { id: user.id, password: providedKey } } : {}),
+        };
       }
     }
 
@@ -153,36 +328,58 @@ export function authorizeAdminRequest(
 
   // 2. Owner Master Key Mode
   if (safeEqual(providedKey, expectedKey.trim())) {
-    return {
-      ok: true,
-      session: {
-        isOwner: true,
-        id: "owner",
-        name: "Super Admin",
-        roleLabel: "Owner",
-        allowedSections: ALL_PERMISSION_KEYS,
-        canDelete: true,
-        draftOnly: false,
-        canExport: true,
-        readOnly: false,
-      },
-    };
+    return { ok: true, session: buildOwnerSession() };
   }
 
   // 3. Fallback: direct password match for assigned member accounts
   for (const user of users) {
     if (!user?.passwordHash || !user?.salt) continue;
-    const candidateHash = hashSecret(providedKey, user.salt);
-    if (safeEqual(candidateHash, user.passwordHash)) {
+    const check = verifySecret(providedKey, user.salt, user.passwordHash);
+    if (check.match) {
       if (!user.active) {
         return { ok: false, status: 403, error: "Your access has been paused by the Admin." };
       }
       if (isUserExpired(user.expiresAt)) {
         return { ok: false, status: 403, error: "Your access key has expired. Contact the Admin." };
       }
-      return { ok: true, session: buildMemberSession(user) };
+      return {
+        ok: true,
+        session: buildMemberSession(user),
+        ...(check.needsRehash ? { rehashUser: { id: user.id, password: providedKey } } : {}),
+      };
     }
   }
 
   return { ok: false, status: 401, error: "Incorrect password." };
+}
+
+export function authorizeAdminRequest(
+  req: NextRequest,
+  current: SiteContentData
+): AuthCheckResult {
+  // 1. Prefer signed HttpOnly session cookie (no password stored in browser JS storage)
+  const cookieToken = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const payload = verifySessionToken(cookieToken);
+  if (payload) {
+    if (payload.isOwner) {
+      return { ok: true, session: buildOwnerSession() };
+    }
+    const users = Array.isArray(current.adminUsers) ? current.adminUsers : [];
+    const user = users.find((u) => u.id === payload.id);
+    if (!user) {
+      return { ok: false, status: 401, error: "Session expired. Please sign in again." };
+    }
+    if (!user.active) {
+      return { ok: false, status: 403, error: "Your access has been paused by the Admin." };
+    }
+    if (isUserExpired(user.expiresAt)) {
+      return { ok: false, status: 403, error: "Your access key has expired. Contact the Admin." };
+    }
+    return { ok: true, session: buildMemberSession(user) };
+  }
+
+  // 2. Header credential fallback (supports existing clients during cookie transition)
+  const providedKey = req.headers.get("x-admin-key") || "";
+  const providedUser = req.headers.get("x-admin-user") || "";
+  return authorizeCredentials(providedKey, providedUser, current);
 }

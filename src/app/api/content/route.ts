@@ -5,7 +5,7 @@ import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
 
 const CONTENT_PATH = "meta/site-content.json";
 
-import { authorizeAdminRequest, hasBlobConfig as serverHasBlobConfig } from "@/lib/serverAuth";
+import { authorizeAdminRequest, hasBlobConfig as serverHasBlobConfig, hashSecret } from "@/lib/serverAuth";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { logJson, makeRequestId } from "@/lib/logger";
 import type {
@@ -31,10 +31,6 @@ const ALLOWED_SECTIONS = new Set([
   "announcement",
   "maintenance",
 ]);
-
-function hashSecret(password: string, salt: string): string {
-  return crypto.createHash("sha256").update(`${salt}:${password}`).digest("hex");
-}
 
 function sanitizePublicUser(u: AdminUserRecord): PublicAdminUser {
   const { salt: _s, passwordHash: _p, ...rest } = u;
@@ -153,8 +149,21 @@ export async function POST(req: NextRequest) {
       userId?: string;
     };
 
-    // Auth verification endpoint for login screen
+    // Auth verification endpoint for login screen (also transparently migrates legacy SHA-256 hashes to scrypt)
     if (body?.action === "authCheck") {
+      if (auth.rehashUser && serverHasBlobConfig() && Array.isArray(current.adminUsers)) {
+        try {
+          const newSalt = crypto.randomBytes(16).toString("hex");
+          const newHash = hashSecret(auth.rehashUser.password, newSalt);
+          const upgraded = current.adminUsers.map((u) =>
+            u.id === auth.rehashUser!.id ? { ...u, salt: newSalt, passwordHash: newHash } : u
+          );
+          await writeContent({ ...current, adminUsers: upgraded });
+          logJson("info", "password_rehashed_to_scrypt", { userId: auth.rehashUser.id }, requestId);
+        } catch (err) {
+          logJson("error", "password_rehash_failed", { message: err instanceof Error ? err.message : "unknown" }, requestId);
+        }
+      }
       return NextResponse.json({
         ok: true,
         session,
@@ -194,7 +203,7 @@ export async function POST(req: NextRequest) {
       if (existingIdx >= 0) {
         const prev = listUsers[existingIdx];
         const nextSalt = incoming.password?.trim()
-          ? crypto.randomBytes(8).toString("hex")
+          ? crypto.randomBytes(16).toString("hex")
           : prev.salt;
         const nextHash = incoming.password?.trim()
           ? hashSecret(incoming.password.trim(), nextSalt)
@@ -224,7 +233,7 @@ export async function POST(req: NextRequest) {
             { status: 400 }
           );
         }
-        const salt = crypto.randomBytes(8).toString("hex");
+        const salt = crypto.randomBytes(16).toString("hex");
         const created: AdminUserRecord = {
           id: `usr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           name: incoming.name?.trim() || "Tech Member",
