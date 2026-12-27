@@ -1,35 +1,62 @@
 @import "tailwindcss";
 
 @theme {
-  --color-primary: #0075FF;
-  --color-primary-dark: #005FCC;
-  --color-primary-light: #3B9DFF;
-  --color-bg: #ffffff;
-  --color-bg-soft: #F8FAFC;
-  --color-bg-hero: #EFF6FF;
-  --color-surface: #ffffff;
-  --color-border: #E2E8F0;
-  --color-text-primary: #0F172A;
-  --color-text-secondary: #334155;
-  --color-text-muted: #64748B;
-  --color-success: #10B981;
-  --color-success-soft: #ECFDF5;
-  --color-warning: #F59E0B;
-  --color-error: #EF4444;
+  /* Rich Royal Blue symbol palette with Electric Cyan, Indigo & Amber Gold accents */
+  --color-primary: #1246B5;
+  --color-primary-dark: #0B2F80;
+  --color-primary-light: #2E6FF2;
+  --color-electric-cyan: #0EA5E9;
+  --color-royal-indigo: #4F46E5;
+  --color-crav-red: #1246B5;
+  --color-crav-cream: #F4F7FC;
+  --color-crav-sand: #E4ECFA;
+  --color-crav-ink: #091529;
+  --color-crav-espresso: #0F203D;
+  --color-crav-gold: #F2A900;
+  --color-crav-mint: #0E7C94;
+
+  --color-bg: #F4F7FC;
+  --color-bg-soft: #E4ECFA;
+  --color-bg-hero: #F4F7FC;
+  --color-surface: #FFFFFF;
+  --color-border: #091529;
+  --color-text-primary: #091529;
+  --color-text-secondary: #1D2F4F;
+  --color-text-muted: #43526B;
+  --color-success: #0E7C94;
+  --color-success-soft: #E0F5F9;
+  --color-warning: #F2A900;
+  --color-error: #DC2626;
+
+  --font-display: var(--font-mouse-memoirs), Impact, "Arial Narrow", sans-serif;
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  --shadow-sticker: 6px 6px 0px 0px #091529;
+  --shadow-sticker-sm: 4px 4px 0px 0px #091529;
+  --shadow-sticker-red: 6px 6px 0px 0px #1246B5;
 
   --animate-float: float 6s ease-in-out infinite;
-  --animate-pulse-glow: pulse-glow 2s ease-in-out infinite;
-  --animate-marquee: marquee 30s linear infinite;
-  --animate-marquee-reverse: marquee-reverse 30s linear infinite;
+  --animate-float-slow: float-slow 8s ease-in-out infinite;
+  --animate-pulse-glow: pulse-glow 2.4s ease-in-out infinite;
+  --animate-marquee: marquee 24s linear infinite;
+  --animate-marquee-reverse: marquee-reverse 28s linear infinite;
+  --animate-gradient-x: gradient-x 6s ease infinite;
+  --animate-shimmer: shimmer 3.2s linear infinite;
 
   @keyframes float {
-    0%, 100% { transform: translateY(0px); }
-    50% { transform: translateY(-20px); }
+    0%, 100% { transform: translateY(0px) rotate(-1deg); }
+    50% { transform: translateY(-12px) rotate(1deg); }
+  }
+
+  @keyframes float-slow {
+    0%, 100% { transform: translateY(0px) translateX(0px); }
+    33% { transform: translateY(-14px) translateX(8px); }
+    66% { transform: translateY(8px) translateX(-8px); }
   }
 
   @keyframes pulse-glow {
-    0%, 100% { opacity: 0.4; }
-    50% { opacity: 0.8; }
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
   }
 
   @keyframes marquee {
@@ -41,31 +68,147 @@
     0% { transform: translateX(-50%); }
     100% { transform: translateX(0%); }
   }
+
+  @keyframes gradient-x {
+    0%, 100% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+  }
+
+  @keyframes shimmer {
+    0% { transform: translateX(-120%) skewX(-18deg); }
+    100% { transform: translateX(220%) skewX(-18deg); }
+  }
 }
 
 html {
   scroll-behavior: smooth;
+  background-color: #F4F7FC;
 }
 
 body {
-  background-color: #ffffff;
-  color: #0F172A;
-  font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  background-color: #F4F7FC;
+  color: #091529;
+  font-family: var(--font-dm-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+}
+
+::selection {
+  background-color: #1246B5;
+  color: #F4F7FC;
+}
+
+.font-display {
+  font-family: var(--font-mouse-memoirs), Impact, "Arial Narrow", sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.crav-sticker {
+  border: 2px solid #091529;
+  box-shadow: 6px 6px 0px 0px #091529;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.crav-sticker:hover {
+  transform: translate(-3px, -3px);
+  box-shadow: 9px 9px 0px 0px #091529;
+}
+
+.crav-sticker-sm {
+  border: 2px solid #091529;
+  box-shadow: 4px 4px 0px 0px #091529;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.crav-sticker-sm:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0px 0px #091529;
+}
+
+.crav-grain {
+  background-image: radial-gradient(rgba(18, 70, 181, 0.065) 1.2px, transparent 0);
+  background-size: 22px 22px;
+}
+
+.text-stroke-ink {
+  -webkit-text-stroke: 2px #091529;
+  color: transparent;
+}
+
+.text-stroke-red {
+  -webkit-text-stroke: 2px #1246B5;
+  color: transparent;
+}
+
+/* Magic UI-inspired animated gradient text */
+.animate-gradient-text {
+  background: linear-gradient(110deg, #1246B5, #0EA5E9, #4F46E5, #1246B5);
+  background-size: 260% 260%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gradient-x 6s ease infinite;
+}
+
+/* Magic UI-inspired animated shimmer sweep */
+.btn-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.35),
+    transparent
+  );
+  transform: translateX(-120%) skewX(-18deg);
+  animation: shimmer 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Animated gradient border for creator spotlight */
+.creator-glow-border {
+  background: linear-gradient(120deg, #1246B5, #0EA5E9, #F2A900, #4F46E5, #1246B5);
+  background-size: 300% 300%;
+  animation: gradient-x 5s ease infinite;
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee 24s linear infinite;
+}
+
+.animate-marquee-reverse {
+  display: flex;
+  width: max-content;
+  animation: marquee-reverse 28s linear infinite;
+}
+
+.animate-marquee:hover,
+.animate-marquee-reverse:hover {
+  animation-play-state: paused;
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
+  width: 10px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #F1F5F9;
+  background: #E4ECFA;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
-  border-radius: 4px;
+  background: linear-gradient(180deg, #1246B5, #0EA5E9);
+  border: 2px solid #E4ECFA;
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94A3B8;
+  background: #0B2F80;
 }

@@ -1,10 +1,11 @@
 import Hero from "@/components/sections/Hero";
 import Stats from "@/components/sections/Stats";
+import VibeCheck from "@/components/sections/VibeCheck";
+import HotTakes from "@/components/sections/HotTakes";
 import Features from "@/components/sections/Features";
 import Events from "@/components/sections/Events";
 import TechStack from "@/components/sections/TechStack";
 import Team from "@/components/sections/Team";
-import Testimonials from "@/components/sections/Testimonials";
 import FAQ from "@/components/sections/FAQ";
 import Sponsors from "@/components/sections/Sponsors";
 import Newsletter from "@/components/sections/Newsletter";
@@ -15,11 +16,12 @@ export default function Home() {
     <>
       <Hero />
       <Stats />
+      <VibeCheck />
+      <HotTakes />
       <Features />
       <Events />
       <TechStack />
       <Team />
-      <Testimonials />
       <FAQ />
       <Sponsors />
       <Newsletter />

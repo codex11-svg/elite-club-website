@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { FaFilter, FaSearch } from "react-icons/fa";
 import EventCard from "@/components/cards/EventCard";
 import { events } from "@/lib/data";
@@ -16,51 +16,122 @@ export default function EventsPage() {
   const filteredEvents = events.filter((event) => {
     const typeMatch = selectedType === "All" || event.type === selectedType;
     const pastMatch = showPast ? event.isPast : !event.isPast;
-    const searchMatch = event.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                        event.description.toLowerCase().includes(searchQuery.toLowerCase());
+    const searchMatch =
+      event.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      event.description.toLowerCase().includes(searchQuery.toLowerCase());
     return typeMatch && pastMatch && searchMatch;
   });
 
   return (
-    <div className="pt-24 pb-16 bg-gradient-to-b from-blue-50 to-white min-h-screen">
+    <div className="pt-28 pb-20 bg-[#F4F7FC] crav-grain min-h-screen">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }} className="text-center mb-12">
-          <h1 className="text-4xl sm:text-5xl font-bold text-gray-900 mb-4">Our <span className="text-[#0075FF]">Events</span></h1>
-          <p className="text-gray-500 max-w-xl mx-auto">Workshops, hackathons, bootcamps, and more. Find your next learning opportunity.</p>
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45 }}
+          className="text-center mb-12"
+        >
+          <span className="inline-block px-4 py-1 rounded-full bg-[#F2A900] border-2 border-[#091529] text-[#091529] text-xs font-extrabold uppercase tracking-wider mb-4 shadow-[3px_3px_0px_0px_#091529]">
+            Workshops · Labs · Hackathons
+          </span>
+          <h1 className="font-display text-6xl sm:text-7xl md:text-8xl text-[#091529] uppercase leading-[0.9] mb-4">
+            OUR <span className="text-[#1246B5]">EVENTS</span>
+          </h1>
+          <p className="text-[#43526B] max-w-xl mx-auto text-sm sm:text-base font-medium">
+            Filter by upcoming or past sessions, search topics, and pick your next build sprint.
+          </p>
         </motion.div>
 
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.1 }} className="mb-10 space-y-4">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="relative w-full sm:w-72">
-              <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input type="text" placeholder="Search events..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-gray-200 text-gray-900 placeholder-gray-400 focus:outline-none focus:border-[#0075FF] focus:ring-1 focus:ring-[#0075FF] transition-all" />
+        <div className="crav-sticker rounded-3xl bg-[#E4ECFA] p-5 sm:p-6 mb-10 space-y-5">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+            <div className="relative flex-1 sm:max-w-sm">
+              <FaSearch className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#091529]" />
+              <input
+                type="text"
+                placeholder="Search events..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-11 pr-4 py-2.5 rounded-full bg-[#FFFFFF] border-2 border-[#091529] text-[#091529] placeholder-[#43526B] text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#1246B5]"
+              />
             </div>
-            <div className="flex items-center gap-2">
-              <button onClick={() => setShowPast(false)}
-                className={`px-4 py-2 rounded-xl text-sm font-medium transition-all border ${!showPast ? "bg-[#0075FF] text-white border-[#0075FF]" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>Upcoming</button>
-              <button onClick={() => setShowPast(true)}
-                className={`px-4 py-2 rounded-xl text-sm font-medium transition-all border ${showPast ? "bg-[#0075FF] text-white border-[#0075FF]" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>Past Events</button>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                onClick={() => setShowPast(false)}
+                className={`crav-sticker-sm px-5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider cursor-pointer ${
+                  !showPast
+                    ? "bg-[#1246B5] text-[#F4F7FC]"
+                    : "bg-[#FFFFFF] text-[#091529]"
+                }`}
+              >
+                Upcoming
+              </button>
+              <button
+                onClick={() => setShowPast(true)}
+                className={`crav-sticker-sm px-5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider cursor-pointer ${
+                  showPast
+                    ? "bg-[#091529] text-[#F2A900]"
+                    : "bg-[#FFFFFF] text-[#091529]"
+                }`}
+              >
+                Past Events
+              </button>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <div className="flex items-center gap-2 mr-2"><FaFilter className="w-4 h-4 text-gray-400" /><span className="text-gray-500 text-sm">Filter:</span></div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-1.5 mr-1 text-[#091529] font-extrabold text-xs uppercase tracking-wider">
+              <FaFilter className="w-3.5 h-3.5 text-[#1246B5]" />
+              Filter:
+            </div>
             {eventTypes.map((type) => (
-              <button key={type} onClick={() => setSelectedType(type)}
-                className={`px-4 py-2 rounded-xl text-sm font-medium transition-all border ${selectedType === type ? "bg-[#0075FF] text-white border-[#0075FF]" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>{type}</button>
+              <button
+                key={type}
+                onClick={() => setSelectedType(type)}
+                className={`crav-sticker-sm px-4 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-wider cursor-pointer ${
+                  selectedType === type
+                    ? "bg-[#F2A900] text-[#091529]"
+                    : "bg-[#FFFFFF] text-[#091529]"
+                }`}
+              >
+                {type}
+              </button>
             ))}
+            <span className="ml-auto text-xs font-bold text-[#43526B]">
+              {filteredEvents.length} shown
+            </span>
           </div>
-        </motion.div>
+        </div>
 
-        {filteredEvents.length > 0 ? (
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredEvents.map((event, index) => (<EventCard key={event.id} event={event} index={index} />))}
-          </div>
-        ) : (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-center py-20">
-            <p className="text-gray-400 text-lg">No events found matching your filters.</p>
-          </motion.div>
-        )}
+        <AnimatePresence mode="wait">
+          {filteredEvents.length > 0 ? (
+            <motion.div
+              key={`${showPast}-${selectedType}-${searchQuery}`}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.25 }}
+              className="grid md:grid-cols-2 lg:grid-cols-3 gap-6"
+            >
+              {filteredEvents.map((event, index) => (
+                <EventCard key={event.id} event={event} index={index} />
+              ))}
+            </motion.div>
+          ) : (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="crav-sticker rounded-3xl bg-[#FFFFFF] text-center py-16 px-6"
+            >
+              <p className="font-display text-4xl text-[#091529] uppercase mb-2">
+                No Events Found
+              </p>
+              <p className="text-[#43526B] text-sm font-medium">
+                Try switching between Upcoming/Past or clearing your search filter.
+              </p>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

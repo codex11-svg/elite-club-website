@@ -4,15 +4,15 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { FaBars, FaTimes } from "react-icons/fa";
+import { FaBars, FaTimes, FaArrowRight } from "react-icons/fa";
 import Image from "next/image";
 
 const navLinks = [
   { href: "/", label: "Home" },
+  { href: "/about", label: "About" },
   { href: "/events", label: "Events" },
   { href: "/team", label: "Team" },
   { href: "/gallery", label: "Gallery" },
-  { href: "/join", label: "Join" },
   { href: "/contact", label: "Contact" },
 ];
 
@@ -22,73 +22,89 @@ export default function Navbar() {
   const pathname = usePathname();
 
   useEffect(() => {
-    const handleScroll = () => setIsScrolled(window.scrollY > 20);
+    const handleScroll = () => setIsScrolled(window.scrollY > 24);
     window.addEventListener("scroll", handleScroll);
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  useEffect(() => setIsMobileMenuOpen(false), [pathname]);
+  useEffect(() => {
+    setIsMobileMenuOpen(false);
+  }, [pathname]);
 
   return (
     <>
       <motion.nav
         initial={{ y: -100 }}
         animate={{ y: 0 }}
-        transition={{ duration: 0.6, ease: "easeOut" }}
+        transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
           isScrolled
-            ? "bg-white/95 backdrop-blur-xl shadow-sm border-b border-gray-100"
-            : "bg-white"
+            ? "bg-[#F4F7FC]/95 backdrop-blur-md border-b-2 border-[#091529] shadow-[0_4px_0_0_rgba(17,17,17,0.08)]"
+            : "bg-[#F4F7FC]/90 backdrop-blur-sm border-b border-[#091529]/10"
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16 lg:h-20">
-            <Link href="/" className="flex items-center gap-3">
-              <div className="relative w-10 h-10 flex-shrink-0">
+          <div className="flex items-center justify-between h-18 lg:h-20">
+            <Link href="/" className="flex items-center gap-2.5 group">
+              <div className="relative w-10 h-10 flex-shrink-0 rounded-xl overflow-hidden border-2 border-[#091529] shadow-[3px_3px_0_0_#091529] bg-white group-hover:-translate-y-0.5 transition-transform">
                 <Image
                   src="https://u8bpht0nyapz7tyd.public.blob.vercel-storage.com/WhatsApp%20Image%202026-08-04%20at%2010.09.54%20PM.jpeg"
-                  alt="Elite Club"
+                  alt="The Elite Club AIKTC"
                   fill
-                  className="object-contain"
+                  className="object-cover"
                   priority
                 />
               </div>
-              <span className="flex items-center">
-                <span className="text-xl sm:text-2xl font-black tracking-tight text-gray-900">
+              <div className="flex items-baseline gap-1">
+                <span className="font-display text-3xl sm:text-4xl leading-none text-[#1246B5] tracking-wide">
                   ELITE
                 </span>
-                <span className="text-xl sm:text-2xl font-black tracking-tight bg-gradient-to-r from-[#0075FF] to-[#00C6FF] bg-clip-text text-transparent">
+                <span className="font-display text-2xl sm:text-3xl leading-none text-[#091529]">
                   CLUB
                 </span>
-              </span>
+              </div>
             </Link>
 
-            <div className="hidden lg:flex items-center gap-1">
-              {navLinks.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className={`relative px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    pathname === link.href
-                      ? "text-[#0075FF]"
-                      : "text-gray-500 hover:text-gray-900"
-                  }`}
-                >
-                  {pathname === link.href && (
-                    <motion.div
-                      layoutId="navbar-active"
-                      className="absolute inset-0 bg-blue-50 rounded-lg"
-                      transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
-                    />
-                  )}
-                  <span className="relative z-10">{link.label}</span>
-                </Link>
-              ))}
+            <div className="hidden lg:flex items-center gap-1.5 bg-white border-2 border-[#091529] rounded-full px-2 py-1.5 shadow-[4px_4px_0_0_#091529]">
+              {navLinks.map((link) => {
+                const isActive = pathname === link.href;
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    className={`relative px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider transition-colors ${
+                      isActive
+                        ? "text-[#F4F7FC]"
+                        : "text-[#091529] hover:text-[#1246B5]"
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.div
+                        layoutId="navbar-active"
+                        className="absolute inset-0 bg-[#1246B5] rounded-full border border-[#091529]"
+                        transition={{ type: "spring", bounce: 0.25, duration: 0.5 }}
+                      />
+                    )}
+                    <span className="relative z-10">{link.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+
+            <div className="hidden lg:flex items-center gap-3">
+              <Link
+                href="/join"
+                className="crav-sticker-sm inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#1246B5] text-[#F4F7FC] text-xs font-bold uppercase tracking-wider hover:bg-[#0B2F80]"
+              >
+                Join Club
+                <FaArrowRight className="w-3 h-3" />
+              </Link>
             </div>
 
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="lg:hidden p-2 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors"
+              className="lg:hidden p-2.5 rounded-xl bg-white border-2 border-[#091529] shadow-[3px_3px_0_0_#091529] text-[#091529] hover:bg-[#F2A900] transition-colors"
+              aria-label="Toggle menu"
             >
               {isMobileMenuOpen ? <FaTimes className="w-5 h-5" /> : <FaBars className="w-5 h-5" />}
             </button>
@@ -99,45 +115,46 @@ export default function Navbar() {
       <AnimatePresence>
         {isMobileMenuOpen && (
           <motion.div
-            initial={{ opacity: 0, y: -20 }}
+            initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
+            exit={{ opacity: 0, y: -16 }}
             transition={{ duration: 0.2 }}
             className="fixed inset-0 z-40 lg:hidden"
           >
-            <div className="absolute inset-0 bg-gray-900/25" onClick={() => setIsMobileMenuOpen(false)} />
-            <div className="relative pt-20 px-4">
-              <div className="bg-white rounded-2xl shadow-xl border border-gray-100 p-4 space-y-1">
-                {/* Mobile Logo */}
-                <div className="flex items-center gap-3 px-4 py-3 mb-2">
-                  <div className="relative w-8 h-8 flex-shrink-0">
-                    <Image src="https://u8bpht0nyapz7tyd.public.blob.vercel-storage.com/WhatsApp%20Image%202026-08-04%20at%2010.09.54%20PM.jpeg" alt="Elite Club" fill className="object-contain" />
-                  </div>
-                  <span className="text-xl font-black tracking-tight">
-                    <span className="text-gray-900">ELITE</span>
-                    <span className="bg-gradient-to-r from-[#0075FF] to-[#00C6FF] bg-clip-text text-transparent">CLUB</span>
-                  </span>
-                </div>
-                <div className="h-px bg-gray-100 mx-4 mb-2" />
+            <div
+              className="absolute inset-0 bg-[#091529]/40 backdrop-blur-xs"
+              onClick={() => setIsMobileMenuOpen(false)}
+            />
+            <div className="relative pt-24 px-4">
+              <div className="bg-[#F4F7FC] rounded-3xl border-2 border-[#091529] shadow-[8px_8px_0_0_#091529] p-5 space-y-2">
                 {navLinks.map((link, index) => (
                   <motion.div
                     key={link.href}
-                    initial={{ opacity: 0, x: -20 }}
+                    initial={{ opacity: 0, x: -16 }}
                     animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: index * 0.05 }}
+                    transition={{ delay: index * 0.04 }}
                   >
                     <Link
                       href={link.href}
-                      className={`block px-4 py-3 rounded-xl text-lg font-medium transition-colors ${
+                      className={`block px-5 py-3 rounded-2xl font-display text-2xl tracking-wide transition-all border-2 ${
                         pathname === link.href
-                          ? "bg-blue-50 text-[#0075FF]"
-                          : "text-gray-600 hover:text-gray-900 hover:bg-gray-50"
+                          ? "bg-[#1246B5] text-[#F4F7FC] border-[#091529] shadow-[3px_3px_0_0_#091529]"
+                          : "bg-white text-[#091529] border-transparent hover:border-[#091529]"
                       }`}
                     >
                       {link.label}
                     </Link>
                   </motion.div>
                 ))}
+                <div className="pt-2">
+                  <Link
+                    href="/join"
+                    className="flex items-center justify-center gap-2 w-full py-3.5 rounded-2xl bg-[#091529] text-[#F2A900] font-bold uppercase tracking-wider text-sm border-2 border-[#091529]"
+                  >
+                    Join The Club
+                    <FaArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
               </div>
             </div>
           </motion.div>

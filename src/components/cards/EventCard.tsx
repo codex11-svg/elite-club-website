@@ -2,7 +2,8 @@
 
 import { motion } from "framer-motion";
 import Image from "next/image";
-import { FaMapMarkerAlt, FaClock, FaUsers, FaCalendarAlt } from "react-icons/fa";
+import Link from "next/link";
+import { FaCalendarAlt, FaClock, FaMapMarkerAlt, FaArrowRight } from "react-icons/fa";
 import { Event } from "@/types";
 
 interface EventCardProps {
@@ -11,83 +12,76 @@ interface EventCardProps {
 }
 
 export default function EventCard({ event, index = 0 }: EventCardProps) {
-  const totalSpots = event.spots ?? event.capacity ?? 100;
-  const fillPercentage = Math.min((event.registered / totalSpots) * 100, 100);
+  const capacity = event.spots ?? event.capacity ?? 100;
+  const pct = Math.min(100, Math.round((event.registered / capacity) * 100));
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 30 }}
+      initial={{ opacity: 0, y: 24 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
-      transition={{ duration: 0.6, delay: index * 0.1 }}
-      whileHover={{ y: -5 }}
-      className="group relative bg-white border border-gray-100 rounded-2xl overflow-hidden hover:shadow-md transition-all duration-300 shadow-sm"
+      transition={{ duration: 0.45, delay: index * 0.08 }}
+      className="crav-sticker bg-[#F4F7FC] rounded-3xl overflow-hidden flex flex-col justify-between h-full"
     >
-      <div className="relative h-48 overflow-hidden">
-        <Image
-          src={event.image}
-          alt={event.title}
-          fill
-          className="object-cover group-hover:scale-105 transition-transform duration-500"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
-        <div className="absolute top-3 left-3">
-          <span className={`px-3 py-1 rounded-full text-xs font-medium ${
-            event.isPast ? "bg-gray-500/80 text-white" : "bg-[#0075FF]/80 text-white"
-          }`}>
-            {event.isPast ? "Past" : "Upcoming"}
-          </span>
-        </div>
-        <div className="absolute top-3 right-3">
-          <span className="px-3 py-1 rounded-full text-xs font-medium bg-white/90 text-gray-900">
+      <div>
+        <div className="relative h-48 w-full overflow-hidden border-b-2 border-[#091529]">
+          <Image
+            src={event.image}
+            alt={event.title}
+            fill
+            className="object-cover hover:scale-105 transition-transform duration-500"
+          />
+          <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-[#F2A900] border-2 border-[#091529] shadow-[2px_2px_0_0_#091529] text-[10px] font-black uppercase tracking-wider text-[#091529]">
             {event.type}
           </span>
         </div>
+
+        <div className="p-6">
+          <h3 className="font-display text-3xl text-[#091529] leading-none mb-2.5">
+            {event.title}
+          </h3>
+          <p className="text-xs text-[#43526B] leading-relaxed font-medium mb-4 line-clamp-2">
+            {event.description}
+          </p>
+
+          <div className="space-y-1.5 text-xs font-semibold text-[#1D2F4F]">
+            <div className="flex items-center gap-2">
+              <FaCalendarAlt className="w-3.5 h-3.5 text-[#1246B5]" />
+              <span>{event.date}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <FaClock className="w-3.5 h-3.5 text-[#1246B5]" />
+              <span>{event.time}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <FaMapMarkerAlt className="w-3.5 h-3.5 text-[#1246B5]" />
+              <span>{event.venue || event.location}</span>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div className="p-6">
-        <h3 className="text-gray-900 font-bold text-lg mb-2 group-hover:text-[#0075FF] transition-colors">
-          {event.title}
-        </h3>
-        <p className="text-gray-500 text-sm mb-4 line-clamp-2">{event.description}</p>
-
-        <div className="space-y-2 mb-4">
-          <div className="flex items-center gap-2 text-gray-500 text-sm">
-            <FaCalendarAlt className="w-4 h-4 text-[#0075FF]" />
-            <span>{new Date(event.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
+      <div className="px-6 pb-6">
+        <div className="mb-4">
+          <div className="flex items-center justify-between text-[11px] font-bold mb-1.5">
+            <span className="text-[#43526B] uppercase tracking-wider">Spots Filled</span>
+            <span className="text-[#091529]">{event.registered}/{capacity}</span>
           </div>
-          <div className="flex items-center gap-2 text-gray-500 text-sm">
-            <FaClock className="w-4 h-4 text-[#0075FF]" />
-            <span>{event.time}</span>
-          </div>
-            <div className="flex items-center gap-2 text-gray-500 text-sm">
-            <FaMapMarkerAlt className="w-4 h-4 text-[#0075FF]" />
-            <span>{event.venue ?? event.location ?? "TBD"}</span>
+          <div className="w-full h-2.5 rounded-full bg-white border-2 border-[#091529] overflow-hidden">
+            <div
+              className="h-full bg-[#1246B5] transition-all duration-500"
+              style={{ width: `${pct}%` }}
+            />
           </div>
         </div>
 
-        {!event.isPast && (
-          <div>
-            <div className="flex items-center justify-between text-sm mb-2">
-              <div className="flex items-center gap-2 text-gray-500">
-                <FaUsers className="w-4 h-4 text-green-500" />
-                <span>{event.registered} / {totalSpots} registered</span>
-              </div>
-              <span className="text-gray-400 text-xs">{Math.round(fillPercentage)}%</span>
-            </div>
-            <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
-              <motion.div
-                initial={{ width: 0 }}
-                whileInView={{ width: `${fillPercentage}%` }}
-                viewport={{ once: true }}
-                transition={{ duration: 1, delay: 0.3 }}
-                className={`h-full rounded-full ${
-                  fillPercentage >= 90 ? "bg-red-500" : fillPercentage >= 70 ? "bg-amber-500" : "bg-green-500"
-                }`}
-              />
-            </div>
-          </div>
-        )}
+        <Link
+          href="/join"
+          className="flex items-center justify-center gap-2 w-full py-2.5 rounded-full bg-[#091529] text-[#F4F7FC] text-xs font-bold uppercase tracking-wider border-2 border-[#091529] hover:bg-[#1246B5] transition-colors"
+        >
+          {event.isPast ? "Completed" : "Register Now"}
+          {!event.isPast && <FaArrowRight className="w-3 h-3" />}
+        </Link>
       </div>
     </motion.div>
   );

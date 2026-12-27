@@ -31,7 +31,7 @@ export default function Toast({ message, type = "success", isVisible, onClose }:
           {type === "success" ? (
             <FaCheckCircle className="w-5 h-5 text-green-500 flex-shrink-0" />
           ) : (
-            <FaInfoCircle className="w-5 h-5 text-[#0075FF] flex-shrink-0" />
+            <FaInfoCircle className="w-5 h-5 text-[#1246B5] flex-shrink-0" />
           )}
           <span className="text-gray-900 font-medium text-sm">{message}</span>
           <button onClick={onClose} className="ml-2 text-gray-400 hover:text-gray-600">

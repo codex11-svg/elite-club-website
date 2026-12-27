@@ -1,53 +1,52 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { techStack } from "@/lib/data";
 
 export default function TechStack() {
-  const doubledStack = [...techStack, ...techStack];
+  const firstHalf = techStack.slice(0, Math.ceil(techStack.length / 2));
+  const secondHalf = techStack.slice(Math.ceil(techStack.length / 2));
 
   return (
-    <section className="py-24 relative overflow-hidden bg-gradient-to-b from-white to-blue-50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.6 }}
-          className="text-center mb-16"
-        >
-          <h2 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-4">
-            Our <span className="text-[#0075FF]">Tech Stack</span>
-          </h2>
-          <p className="text-gray-500 max-w-xl mx-auto">
-            Technologies and tools we use to build amazing projects.
-          </p>
-        </motion.div>
+    <section className="py-12 sm:py-16 bg-[#091529] border-b-2 border-[#091529] overflow-hidden select-none">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-8 text-center">
+        <span className="text-xs font-bold uppercase tracking-[0.25em] text-[#F2A900]">
+          Hardware &amp; Software Stack
+        </span>
+        <h2 className="font-display text-4xl sm:text-6xl text-[#F4F7FC] mt-1">
+          TOOLS WE <span className="text-[#2E6FF2]">SHIP WITH</span>
+        </h2>
       </div>
 
-      <div className="relative">
-        <div className="absolute left-0 top-0 bottom-0 w-32 bg-gradient-to-r from-white to-transparent z-10" />
-        <div className="absolute right-0 top-0 bottom-0 w-32 bg-gradient-to-l from-white to-transparent z-10" />
-
-        <div className="flex animate-marquee">
-          {doubledStack.map((tech, index) => (
-            <div
-              key={`${tech}-${index}`}
-              className="flex-shrink-0 mx-3 px-6 py-3 rounded-xl bg-white border border-gray-100 text-gray-700 font-medium whitespace-nowrap hover:border-blue-200 hover:text-[#0075FF] transition-all shadow-sm"
+      <div className="space-y-4">
+        <div className="animate-marquee flex items-center gap-4 whitespace-nowrap">
+          {[...firstHalf, ...firstHalf, ...firstHalf].map((tech, i) => (
+            <span
+              key={`r1-${i}`}
+              className={`px-6 py-2.5 rounded-full font-display text-2xl sm:text-3xl tracking-wide border-2 border-[#091529] transition-transform hover:-translate-y-1 hover:rotate-1 ${
+                i % 3 === 0
+                  ? "bg-[#1246B5] text-[#F4F7FC]"
+                  : i % 3 === 1
+                  ? "bg-[#F2A900] text-[#091529]"
+                  : "bg-[#F4F7FC] text-[#091529]"
+              }`}
             >
               {tech}
-            </div>
+            </span>
           ))}
         </div>
 
-        <div className="flex animate-marquee-reverse mt-4">
-          {[...doubledStack].reverse().map((tech, index) => (
-            <div
-              key={`${tech}-rev-${index}`}
-              className="flex-shrink-0 mx-3 px-6 py-3 rounded-xl bg-white border border-gray-100 text-gray-700 font-medium whitespace-nowrap hover:border-blue-200 hover:text-[#0075FF] transition-all shadow-sm"
+        <div className="animate-marquee-reverse flex items-center gap-4 whitespace-nowrap">
+          {[...secondHalf, ...secondHalf, ...secondHalf].map((tech, i) => (
+            <span
+              key={`r2-${i}`}
+              className={`px-6 py-2.5 rounded-full font-display text-2xl sm:text-3xl tracking-wide border-2 border-[#F4F7FC]/20 transition-transform hover:-translate-y-1 hover:-rotate-1 ${
+                i % 2 === 0
+                  ? "bg-[#13274A] text-[#F4F7FC]"
+                  : "bg-[#0E7C94] text-[#F4F7FC]"
+              }`}
             >
               {tech}
-            </div>
+            </span>
           ))}
         </div>
       </div>

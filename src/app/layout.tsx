@@ -1,27 +1,57 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Analytics } from "@vercel/analytics/react";
+import { Mouse_Memoirs, DM_Sans } from "next/font/google";
 import "./globals.css";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import ScrollToTop from "@/components/ui/ScrollToTop";
+import ScrollProgress from "@/components/ui/ScrollProgress";
+
+const mouseMemoirs = Mouse_Memoirs({
+  subsets: ["latin"],
+  weight: "400",
+  variable: "--font-mouse-memoirs",
+  display: "swap",
+});
+
+const dmSans = DM_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-dm-sans",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "Elite Tech Club | Build. Learn. Lead.",
+  title: "The Elite Club | AIKTC — Dept. of Electronics & Computer Science",
   description:
-    "Elite Tech Club is the premier community for aspiring developers, designers, and innovators. Join 250+ members building the future.",
-  keywords: ["tech club", "hackathon", "workshop", "coding", "programming", "students"],
+    "The Elite Club under the Department of Electronics & Computer Science Engineering, Anjuman-I-Islam Kalsekar Technical Campus (AIKTC), New Panvel. Created by Nihal Mujawar, 3rd Year ECS Student.",
+  authors: [{ name: "Nihal Mujawar (3rd Year ECS Student)" }],
+  creator: "Nihal Mujawar, 3rd Year ECS Student",
+  keywords: [
+    "The Elite Club",
+    "AIKTC",
+    "Electronics and Computer Science",
+    "ECS",
+    "IoT",
+    "Embedded Systems",
+    "AI/ML",
+    "Hackathon",
+    "Nihal Mujawar",
+  ],
   openGraph: {
-    title: "Elite Tech Club | Build. Learn. Lead.",
-    description: "Join 250+ members building the future, one project at a time.",
+    title: "The Elite Club | AIKTC — Built Bold. Code Fresh.",
+    description:
+      "Where embedded hardware meets modern software. Explore Gen-0, Gen-1, and Gen-2 of The Elite Club at AIKTC.",
     type: "website",
   },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <body className="bg-white text-gray-900 antialiased min-h-screen">
+    <html lang="en" className={`${mouseMemoirs.variable} ${dmSans.variable}`}>
+      <body className="bg-[#F4F7FC] text-[#091529] antialiased min-h-screen overflow-x-hidden">
+        <ScrollProgress />
         <Navbar />
         <main>{children}</main>
         <Footer />

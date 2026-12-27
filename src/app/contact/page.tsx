@@ -1,109 +1,167 @@
 "use client";
 
+import { useState } from "react";
 import { motion } from "framer-motion";
-import { FaEnvelope, FaPhone, FaMapMarkerAlt, FaGithub, FaTwitter, FaLinkedin, FaInstagram, FaDiscord } from "react-icons/fa";
+import {
+  FaEnvelope,
+  FaPhoneAlt,
+  FaMapMarkerAlt,
+  FaInstagram,
+  FaCopy,
+  FaCheck,
+  FaExternalLinkAlt,
+} from "react-icons/fa";
 
 const contactInfo = [
   {
+    id: "email",
     icon: FaEnvelope,
-    label: "Email",
-    value: "hello@elitetech.club",
-    href: "mailto:hello@elitetech.club",
-    color: "text-[#0075FF]",
-    bgColor: "bg-blue-50",
-    borderColor: "border-blue-100",
+    label: "Official Campus Email",
+    value: "aiktc.newpanvel@aiktc.ac.in",
+    href: "mailto:aiktc.newpanvel@aiktc.ac.in",
+    cardBg: "bg-[#1246B5] text-[#F4F7FC]",
+    iconBg: "bg-[#F2A900] text-[#091529]",
+    copyable: true,
   },
   {
-    icon: FaPhone,
-    label: "Phone",
-    value: "+1 (555) 123-4567",
-    href: "tel:+15551234567",
-    color: "text-green-500",
-    bgColor: "bg-green-50",
-    borderColor: "border-green-100",
+    id: "phone",
+    icon: FaPhoneAlt,
+    label: "Campus Phone",
+    value: "+91 91371 23439",
+    href: "tel:+919137123439",
+    cardBg: "bg-[#0E7C94] text-[#F4F7FC]",
+    iconBg: "bg-[#FFFFFF] text-[#091529]",
+    copyable: true,
   },
   {
+    id: "location",
     icon: FaMapMarkerAlt,
-    label: "Location",
-    value: "Tech Building, Room 401",
-    href: "#",
-    color: "text-red-500",
-    bgColor: "bg-red-50",
-    borderColor: "border-red-100",
+    label: "AIKTC SOET Campus",
+    value: "Plot No. 2 & 3, Sector - 16, Near Thana Naka, Khandagao, New Panvel, Navi Mumbai",
+    href: "https://soet.aiktc.ac.in",
+    cardBg: "bg-[#FFFFFF] text-[#091529]",
+    iconBg: "bg-[#1246B5] text-[#F4F7FC]",
+    copyable: false,
   },
 ];
 
 const socialLinks = [
-  { icon: FaGithub, href: "https://github.com", label: "GitHub", color: "hover:text-gray-900" },
-  { icon: FaTwitter, href: "https://twitter.com", label: "Twitter", color: "hover:text-sky-500" },
-  { icon: FaLinkedin, href: "https://linkedin.com", label: "LinkedIn", color: "hover:text-blue-600" },
-  { icon: FaInstagram, href: "https://instagram.com", label: "Instagram", color: "hover:text-pink-500" },
-  { icon: FaDiscord, href: "https://discord.com", label: "Discord", color: "hover:text-indigo-500" },
+  {
+    icon: FaInstagram,
+    href: "https://www.instagram.com/eliteclub_aiktc/",
+    label: "Instagram",
+    handle: "@eliteclub_aiktc",
+  },
 ];
 
 export default function ContactPage() {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopy = (id: string, value: string) => {
+    navigator.clipboard.writeText(value);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
   return (
-    <div className="pt-24 pb-16 bg-gradient-to-b from-blue-50 to-white min-h-screen">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="pt-28 pb-20 bg-[#F4F7FC] crav-grain min-h-screen">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         <motion.div
-          initial={{ opacity: 0, y: 30 }}
+          initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          className="text-center mb-12"
+          transition={{ duration: 0.45 }}
+          className="text-center mb-14"
         >
-          <h1 className="text-4xl sm:text-5xl font-bold text-gray-900 mb-4">
-            Get in <span className="text-[#0075FF]">Touch</span>
+          <span className="inline-block px-4 py-1 rounded-full bg-[#F2A900] border-2 border-[#091529] text-[#091529] text-xs font-extrabold uppercase tracking-wider mb-4 shadow-[3px_3px_0px_0px_#091529]">
+            Official AIKTC SOET Contact
+          </span>
+          <h1 className="font-display text-6xl sm:text-7xl md:text-8xl text-[#091529] uppercase leading-[0.9] mb-4">
+            GET IN <span className="text-[#1246B5]">TOUCH</span>
           </h1>
-          <p className="text-gray-500 max-w-xl mx-auto">
-            Have a question, partnership idea, or just want to say hi? We&apos;d love to hear from you.
+          <p className="text-[#43526B] max-w-xl mx-auto text-sm sm:text-base font-medium">
+            Reach out to The Elite Club or AIKTC School of Engineering &amp; Technology for
+            events, collaborations, and workshops.
           </p>
         </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.1 }}
-          className="grid sm:grid-cols-3 gap-6 mb-12"
-        >
-          {contactInfo.map((info) => (
-            <a
-              key={info.label}
-              href={info.href}
-              className="flex flex-col items-center text-center p-8 rounded-2xl bg-white border border-gray-100 hover:border-gray-200 hover:shadow-sm transition-all group shadow-sm"
+        <div className="grid md:grid-cols-3 gap-6 mb-14">
+          {contactInfo.map((info, idx) => (
+            <motion.div
+              key={info.id}
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, delay: idx * 0.06 }}
+              className={`crav-sticker rounded-3xl p-7 flex flex-col justify-between ${info.cardBg}`}
             >
-              <div className={`w-14 h-14 rounded-xl ${info.bgColor} ${info.borderColor} border flex items-center justify-center mb-4`}>
-                <info.icon className={`w-6 h-6 ${info.color}`} />
+              <div>
+                <div
+                  className={`w-13 h-13 rounded-2xl border-2 border-[#091529] flex items-center justify-center mb-5 shadow-[3px_3px_0px_0px_#091529] ${info.iconBg}`}
+                >
+                  <info.icon className="w-5 h-5" />
+                </div>
+                <p className="text-[11px] font-extrabold uppercase tracking-wider opacity-80 mb-2">
+                  {info.label}
+                </p>
+                <p className="text-sm font-bold leading-relaxed break-words">
+                  {info.value}
+                </p>
               </div>
-              <h3 className="text-gray-500 text-sm font-medium mb-1">{info.label}</h3>
-              <p className="text-gray-900 font-semibold group-hover:text-[#0075FF] transition-colors">
-                {info.value}
-              </p>
-            </a>
-          ))}
-        </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.2 }}
-          className="text-center"
-        >
-          <h3 className="text-gray-900 font-semibold mb-6">Follow Us</h3>
-          <div className="flex items-center justify-center gap-4">
+              <div className="mt-6 pt-4 border-t border-current/20 flex items-center gap-2">
+                <a
+                  href={info.href}
+                  target={info.href.startsWith("http") ? "_blank" : undefined}
+                  rel={info.href.startsWith("http") ? "noopener noreferrer" : undefined}
+                  className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider underline underline-offset-4"
+                >
+                  Open
+                  <FaExternalLinkAlt className="w-2.5 h-2.5" />
+                </a>
+                {info.copyable && (
+                  <button
+                    onClick={() => handleCopy(info.id, info.value)}
+                    className="ml-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#091529] text-[#F2A900] text-[11px] font-bold cursor-pointer hover:opacity-90 transition-opacity"
+                  >
+                    {copiedId === info.id ? (
+                      <>
+                        <FaCheck className="w-3 h-3" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <FaCopy className="w-3 h-3" />
+                        Copy
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            </motion.div>
+          ))}
+        </div>
+
+        <div className="crav-sticker rounded-3xl bg-[#E4ECFA] p-8 sm:p-10 text-center">
+          <h2 className="font-display text-4xl sm:text-5xl text-[#091529] uppercase leading-none mb-2">
+            FOLLOW <span className="text-[#1246B5]">THE CLUB</span>
+          </h2>
+          <p className="text-sm text-[#43526B] font-medium mb-7">
+            Stay updated on upcoming sessions, reels, and campus announcements.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-4">
             {socialLinks.map((social) => (
               <a
                 key={social.label}
                 href={social.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`w-12 h-12 rounded-xl bg-white border border-gray-100 flex items-center justify-center text-gray-400 ${social.color} hover:bg-blue-50 hover:border-blue-100 transition-all shadow-sm`}
-                aria-label={social.label}
+                className="crav-sticker-sm inline-flex items-center gap-3 px-6 py-3 rounded-full bg-[#FFFFFF] text-[#091529] font-extrabold text-sm hover:bg-[#1246B5] hover:text-[#F4F7FC] transition-colors"
               >
-                <social.icon className="w-5 h-5" />
+                <social.icon className="w-4 h-4" />
+                <span>{social.label}</span>
               </a>
             ))}
           </div>
-        </motion.div>
+        </div>
       </div>
     </div>
   );
