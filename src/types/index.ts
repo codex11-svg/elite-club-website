@@ -63,7 +63,7 @@ export interface FAQ {
 export interface Sponsor {
   id: number;
   name: string;
-  tier: "Platinum" | "Gold" | "Silver";
+  tier: "Placement Partner" | "Recruiter" | "Training Partner" | "Platinum" | "Gold" | "Silver";
   logo: string;
 }
 
