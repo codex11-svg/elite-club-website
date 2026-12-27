@@ -76,7 +76,7 @@ const PARTNER_TIERS: Sponsor["tier"][] = [
 ];
 
 const BANNER_PREVIEW_CLASSES: Record<AnnouncementBanner["theme"], string> = {
-  blue: "bg-[#1246B5] text-white",
+  blue: "bg-[#1246B5] text-[#F4F7FC]",
   amber: "bg-[#F2A900] text-[#091529]",
   teal: "bg-[#0E7C94] text-white",
   dark: "bg-[#091529] text-[#F2A900]",
@@ -393,7 +393,7 @@ export default function AdminCMSPage() {
         if (evRes.status === 401 || tmRes.status === 401) {
           sessionStorage.removeItem("elite_admin_key");
           setAdminKey("");
-          showNotice("err", "Invalid admin key.");
+          showNotice("err", "Incorrect password.");
           return;
         }
         setAllMedia({
@@ -742,37 +742,37 @@ export default function AdminCMSPage() {
   // --- Sign-In Screen ---
   if (!adminKey) {
     return (
-      <main className="min-h-screen bg-[#F5F7FA] pt-32 pb-20 px-4">
-        <div className="max-w-sm mx-auto bg-white border border-slate-200 rounded-2xl shadow-sm p-8">
+      <main className="min-h-screen bg-[#F4F7FC] crav-grain pt-32 pb-20 px-4">
+        <div className="max-w-sm mx-auto bg-white border-2 border-[#091529] rounded-3xl shadow-[6px_6px_0px_0px_#091529] p-8">
           <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-[#1246B5] text-white flex items-center justify-center">
+            <div className="w-11 h-11 rounded-2xl bg-[#1246B5] text-[#F2A900] border-2 border-[#091529] shadow-[3px_3px_0px_0px_#091529] flex items-center justify-center">
               <FaLock className="w-4 h-4" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-slate-900 leading-tight">
-                Elite Club CMS
+              <h1 className="font-display text-3xl uppercase text-[#091529] leading-none tracking-wide">
+                Elite Club <span className="text-[#1246B5]">Admin</span>
               </h1>
-              <p className="text-xs text-slate-500">Full-site live content manager</p>
+              <p className="text-xs text-[#43526B]">Full-site live content manager</p>
             </div>
           </div>
 
           <form onSubmit={handleSignIn} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Admin key
+              <label className="block text-xs font-extrabold uppercase tracking-wider text-[#091529] mb-1.5">
+                Password
               </label>
               <input
                 type="password"
                 value={keyInput}
                 onChange={(e) => setKeyInput(e.target.value)}
-                placeholder="Enter ADMIN_UPLOAD_KEY"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1246B5]/30 focus:border-[#1246B5]"
+                placeholder="Type password"
+                className="w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-medium text-[#091529] placeholder-[#43526B] focus:outline-none focus:ring-2 focus:ring-[#1246B5]"
                 required
               />
             </div>
             <button
               type="submit"
-              className="w-full py-2.5 rounded-lg bg-[#1246B5] text-white text-sm font-semibold hover:bg-[#0B2F80] transition-colors cursor-pointer"
+              className="crav-sticker-sm w-full py-2.5 rounded-full bg-[#1246B5] text-[#F4F7FC] text-xs font-extrabold uppercase tracking-wider hover:bg-[#0B2F80] cursor-pointer"
             >
               Sign in
             </button>
@@ -871,19 +871,19 @@ export default function AdminCMSPage() {
   const qjTeam = teamDraft.filter((m) => !qjQuery || m.name.toLowerCase().includes(qjQuery) || m.role.toLowerCase().includes(qjQuery)).slice(0, 5);
 
   return (
-    <main className="min-h-screen bg-[#F5F7FA] pt-24 pb-20 px-4">
+    <main className="min-h-screen bg-[#F4F7FC] crav-grain pt-24 pb-20 px-4">
       <div className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-6 items-start">
         {/* Sidebar */}
-        <aside className="w-full lg:w-64 shrink-0 bg-white border border-slate-200 rounded-2xl p-3 lg:sticky lg:top-24">
-          <div className="px-3 py-2 mb-2 border-b border-slate-100 flex items-center justify-between gap-2">
+        <aside className="w-full lg:w-64 shrink-0 bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-3 lg:sticky lg:top-24">
+          <div className="px-3 py-2 mb-2 border-b-2 border-[#091529]/10 flex items-center justify-between gap-2">
             <div>
-              <h1 className="text-sm font-bold text-slate-900">Elite Club Admin</h1>
-              <p className="text-[11px] text-slate-500">Live Site CMS</p>
+              <h1 className="font-display text-2xl uppercase text-[#091529] leading-none tracking-wide">Elite <span className="text-[#1246B5]">Admin</span></h1>
+              <p className="text-[11px] text-[#43526B]">Live Site CMS</p>
             </div>
             <button
               onClick={() => setQuickJumpOpen(true)}
               title="Quick jump (Ctrl+K)"
-              className="px-2 py-1 rounded-md border border-slate-200 text-[10px] font-semibold text-slate-500 hover:bg-slate-50 cursor-pointer"
+              className="px-2 py-1 rounded-md border border-[#091529]/15 text-[10px] font-semibold text-[#43526B] hover:bg-[#F4F7FC] cursor-pointer"
             >
               ⌘K
             </button>
@@ -902,8 +902,8 @@ export default function AdminCMSPage() {
                   }}
                   className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
                     active
-                      ? "bg-[#1246B5] text-white"
-                      : "text-slate-700 hover:bg-slate-100"
+                      ? "bg-[#1246B5] text-[#F4F7FC] border-2 border-[#091529] shadow-[2px_2px_0px_0px_#091529]"
+                      : "text-[#091529] border-2 border-transparent hover:bg-[#E4ECFA]"
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
@@ -919,7 +919,7 @@ export default function AdminCMSPage() {
                   {item.count !== undefined && (
                     <span
                       className={`text-[11px] px-1.5 py-0.5 rounded-md ${
-                        active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                        active ? "bg-[#F2A900] text-[#091529] font-bold" : "bg-[#E4ECFA] text-[#1D2F4F] font-semibold"
                       }`}
                     >
                       {item.count}
@@ -930,8 +930,8 @@ export default function AdminCMSPage() {
             })}
           </nav>
 
-          <div className="mt-3 pt-3 border-t border-slate-100 space-y-1">
-            <div className="px-3 pb-1 flex flex-wrap gap-2 text-[11px] text-slate-500">
+          <div className="mt-3 pt-3 border-t-2 border-[#091529]/10 space-y-1">
+            <div className="px-3 pb-1 flex flex-wrap gap-2 text-[11px] text-[#43526B]">
               <a href="/" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
                 Home
               </a>
@@ -947,7 +947,7 @@ export default function AdminCMSPage() {
             </div>
             <button
               onClick={handleSignOut}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-[#E4ECFA] cursor-pointer"
             >
               <FaSignOutAlt className="w-3.5 h-3.5" />
               Sign out
@@ -961,8 +961,8 @@ export default function AdminCMSPage() {
             <div
               className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm border ${
                 notice.type === "ok"
-                  ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                  : "bg-red-50 border-red-200 text-red-700"
+                  ? "bg-[#E0F5F9] border-2 border-[#091529] text-[#091529] font-semibold shadow-[3px_3px_0px_0px_#091529]"
+                  : "bg-red-50 border-2 border-red-600 text-red-800 font-semibold shadow-[3px_3px_0px_0px_#DC2626]"
               }`}
             >
               <span>{notice.text}</span>
@@ -978,23 +978,23 @@ export default function AdminCMSPage() {
           {/* OVERVIEW */}
           {tab === "overview" && (
             <div className="space-y-5">
-              <div className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
+              <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-xl font-bold text-slate-900">Club Control Center</h2>
-                  <p className="text-sm text-slate-500 mt-1">
-                    Live CMS backed by Vercel Blob. Press <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-xs">⌘K</kbd> to jump anywhere, or <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-xs">⌘S</kbd> to save forms.
+                  <h2 className="font-display text-4xl uppercase text-[#091529] leading-none tracking-wide">Club <span className="text-[#1246B5]">Control Center</span></h2>
+                  <p className="text-sm text-[#43526B] mt-1">
+                    Live CMS backed by Vercel Blob. Press <kbd className="px-1.5 py-0.5 rounded bg-[#E4ECFA] border border-[#091529]/30 text-xs">⌘K</kbd> to jump anywhere, or <kbd className="px-1.5 py-0.5 rounded bg-[#E4ECFA] border border-[#091529]/30 text-xs">⌘S</kbd> to save forms.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     onClick={handleExportBackup}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#091529]/30 text-xs font-semibold text-slate-700 hover:bg-[#F4F7FC] cursor-pointer"
                   >
                     <FaDownload className="w-3 h-3" /> Backup JSON
                   </button>
                   <button
                     onClick={() => setTab("events")}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1246B5] text-white text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1246B5] text-[#F4F7FC] text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
                   >
                     <FaPlus className="w-3 h-3" /> Manage events
                   </button>
@@ -1014,10 +1014,10 @@ export default function AdminCMSPage() {
                   <button
                     key={card.label}
                     onClick={() => setTab(card.go)}
-                    className="text-left bg-white border border-slate-200 rounded-2xl p-4 hover:border-[#1246B5] transition-colors cursor-pointer"
+                    className="text-left bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-4 hover:border-[#1246B5] transition-colors cursor-pointer"
                   >
-                    <p className="text-[11px] font-medium text-slate-500">{card.label}</p>
-                    <p className="text-xl font-bold text-slate-900 mt-1">{card.value}</p>
+                    <p className="text-[11px] font-medium text-[#43526B]">{card.label}</p>
+                    <p className="text-xl font-bold text-[#091529] mt-1">{card.value}</p>
                     <p className="text-[11px] text-[#1246B5] font-medium mt-0.5">{card.hint}</p>
                   </button>
                 ))}
@@ -1025,10 +1025,10 @@ export default function AdminCMSPage() {
 
               {/* Health Checks */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+                <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-5 space-y-3">
                   <div className="flex items-center gap-2">
                     <FaExclamationTriangle className="w-4 h-4 text-amber-500" />
-                    <h3 className="text-sm font-bold text-slate-900">Content Health Checks</h3>
+                    <h3 className="text-sm font-bold text-[#091529]">Content Health Checks</h3>
                   </div>
 
                   <div className="space-y-2">
@@ -1037,7 +1037,7 @@ export default function AdminCMSPage() {
                         setTeamGenFilter("missing_photo");
                         setTab("team");
                       }}
-                      className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs cursor-pointer"
+                      className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F4F7FC] hover:bg-[#E4ECFA] border border-[#091529]/15 text-xs cursor-pointer"
                     >
                       <span className="font-medium text-slate-700">Team members missing photos</span>
                       <span
@@ -1056,7 +1056,7 @@ export default function AdminCMSPage() {
                         setEventFilter("all");
                         setTab("events");
                       }}
-                      className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs cursor-pointer"
+                      className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F4F7FC] hover:bg-[#E4ECFA] border border-[#091529]/15 text-xs cursor-pointer"
                     >
                       <span className="font-medium text-slate-700">Events missing posters</span>
                       <span
@@ -1075,7 +1075,7 @@ export default function AdminCMSPage() {
                         setEventFilter("upcoming");
                         setTab("events");
                       }}
-                      className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs cursor-pointer"
+                      className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F4F7FC] hover:bg-[#E4ECFA] border border-[#091529]/15 text-xs cursor-pointer"
                     >
                       <span className="font-medium text-slate-700">Upcoming events without form link</span>
                       <span
@@ -1092,18 +1092,18 @@ export default function AdminCMSPage() {
                 </div>
 
                 {/* Activity Log */}
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+                <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-5 space-y-3">
                   <div className="flex items-center gap-2">
                     <FaHistory className="w-4 h-4 text-[#1246B5]" />
-                    <h3 className="text-sm font-bold text-slate-900">Recent Activity</h3>
+                    <h3 className="text-sm font-bold text-[#091529]">Recent Activity</h3>
                   </div>
 
                   {site.activityLog.length === 0 ? (
-                    <p className="text-xs text-slate-500 py-4">
+                    <p className="text-xs text-[#43526B] py-4">
                       Saves, assignments, resets, and backup restores will appear here automatically.
                     </p>
                   ) : (
-                    <div className="max-h-52 overflow-y-auto divide-y divide-slate-100">
+                    <div className="max-h-52 overflow-y-auto divide-y divide-[#091529]/10">
                       {site.activityLog.slice(0, 12).map((entry) => (
                         <div key={entry.id} className="py-2 flex items-center justify-between gap-3 text-xs">
                           <span className="text-slate-700 font-medium truncate">{entry.action}</span>
@@ -1127,23 +1127,23 @@ export default function AdminCMSPage() {
           {/* EVENTS */}
           {tab === "events" && (
             <div className="space-y-5">
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-5 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">Events</h2>
-                  <p className="text-xs text-slate-500">
+                  <h2 className="font-display text-3xl uppercase text-[#091529] leading-none tracking-wide">Events</h2>
+                  <p className="text-xs text-[#43526B]">
                     Draft, clone, reorder, upload posters, or pick from your Media Library.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     onClick={handleExportEventsCsv}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#091529]/30 text-xs font-medium text-slate-700 hover:bg-[#F4F7FC] cursor-pointer"
                   >
                     <FaFileCsv className="w-3 h-3" /> CSV
                   </button>
                   <button
                     onClick={() => void resetSection("events", "Events")}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#091529]/30 text-xs font-medium text-slate-700 hover:bg-[#F4F7FC] cursor-pointer"
                   >
                     <FaUndo className="w-3 h-3" /> Reset
                   </button>
@@ -1165,7 +1165,7 @@ export default function AdminCMSPage() {
                         isDraft: true,
                       })
                     }
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1246B5] text-white text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1246B5] text-[#F4F7FC] text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
                   >
                     <FaPlus className="w-3 h-3" /> New event
                   </button>
@@ -1173,16 +1173,16 @@ export default function AdminCMSPage() {
               </div>
 
               {editingEvent && (
-                <div className="bg-white border-2 border-[#1246B5]/40 rounded-2xl p-6 space-y-4">
+                <div className="bg-white border-2 border-[#1246B5] rounded-3xl shadow-[6px_6px_0px_0px_#091529] p-6 space-y-4">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-base font-bold text-slate-900">
+                    <h3 className="text-base font-bold text-[#091529]">
                       {eventsDraft.some((e) => e.id === editingEvent.id)
                         ? `Edit: ${editingEvent.title || "Event"}`
                         : "Add new event"}
                     </h3>
                     <button
                       onClick={() => setEditingEvent(null)}
-                      className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                      className="text-xs text-[#43526B] hover:text-slate-800 cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1195,7 +1195,7 @@ export default function AdminCMSPage() {
                         type="text"
                         value={editingEvent.title}
                         onChange={(e) => setEditingEvent({ ...editingEvent, title: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                        className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                         placeholder="Event title"
                       />
                     </div>
@@ -1204,7 +1204,7 @@ export default function AdminCMSPage() {
                       <select
                         value={editingEvent.type}
                         onChange={(e) => setEditingEvent({ ...editingEvent, type: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                        className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm bg-white"
                       >
                         {EVENT_TYPES.map((t) => (
                           <option key={t} value={t}>{t}</option>
@@ -1217,7 +1217,7 @@ export default function AdminCMSPage() {
                         type="date"
                         value={editingEvent.date}
                         onChange={(e) => setEditingEvent({ ...editingEvent, date: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                        className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                       />
                     </div>
                     <div>
@@ -1226,7 +1226,7 @@ export default function AdminCMSPage() {
                         type="text"
                         value={editingEvent.time}
                         onChange={(e) => setEditingEvent({ ...editingEvent, time: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                        className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                       />
                     </div>
                     <div>
@@ -1235,7 +1235,7 @@ export default function AdminCMSPage() {
                         type="text"
                         value={editingEvent.venue || ""}
                         onChange={(e) => setEditingEvent({ ...editingEvent, venue: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                        className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                         placeholder="ECS Lab 302"
                       />
                     </div>
@@ -1246,7 +1246,7 @@ export default function AdminCMSPage() {
                           type="number"
                           value={editingEvent.spots ?? 60}
                           onChange={(e) => setEditingEvent({ ...editingEvent, spots: Number(e.target.value) })}
-                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                          className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                         />
                       </div>
                       <div>
@@ -1255,7 +1255,7 @@ export default function AdminCMSPage() {
                           type="number"
                           value={editingEvent.registered}
                           onChange={(e) => setEditingEvent({ ...editingEvent, registered: Number(e.target.value) })}
-                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                          className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                         />
                       </div>
                     </div>
@@ -1269,7 +1269,7 @@ export default function AdminCMSPage() {
                       type="url"
                       value={editingEvent.registrationLink === "#" ? "" : editingEvent.registrationLink || ""}
                       onChange={(e) => setEditingEvent({ ...editingEvent, registrationLink: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                      className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                       placeholder="https://forms.gle/..."
                     />
                   </div>
@@ -1280,7 +1280,7 @@ export default function AdminCMSPage() {
                       rows={3}
                       value={editingEvent.description}
                       onChange={(e) => setEditingEvent({ ...editingEvent, description: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                      className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                     />
                   </div>
 
@@ -1303,7 +1303,7 @@ export default function AdminCMSPage() {
                         type="button"
                         onClick={() => eventFileRef.current?.click()}
                         disabled={uploading}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#091529]/30 bg-[#F4F7FC] text-xs font-medium text-slate-700 hover:bg-[#E4ECFA] cursor-pointer"
                       >
                         <FaUpload className="w-3 h-3" />
                         {uploading ? "Uploading..." : "Upload new poster"}
@@ -1334,7 +1334,7 @@ export default function AdminCMSPage() {
                       )}
                     </div>
                     {editingEvent.image && (
-                      <div className="mt-2 h-32 w-full max-w-sm rounded-lg overflow-hidden border border-slate-200">
+                      <div className="mt-2 h-32 w-full max-w-sm rounded-lg overflow-hidden border border-[#091529]/15">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={editingEvent.image} alt="" className="w-full h-full object-cover" />
                       </div>
@@ -1384,13 +1384,13 @@ export default function AdminCMSPage() {
                           setEditingEvent(null);
                         }
                       }}
-                      className="px-4 py-2 rounded-lg bg-[#1246B5] text-white text-sm font-semibold hover:bg-[#0B2F80] disabled:opacity-60 cursor-pointer"
+                      className="px-4 py-2 rounded-lg bg-[#1246B5] text-[#F4F7FC] text-sm font-semibold hover:bg-[#0B2F80] disabled:opacity-60 cursor-pointer"
                     >
                       {saving ? "Saving..." : "Save event"}
                     </button>
                     <button
                       onClick={() => setEditingEvent(null)}
-                      className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      className="px-4 py-2 rounded-lg border border-[#091529]/30 text-sm font-medium text-slate-700 hover:bg-[#F4F7FC] cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1400,7 +1400,7 @@ export default function AdminCMSPage() {
 
               {/* Bulk Event Actions Bar */}
               {selectedEventIds.length > 0 && (
-                <div className="bg-slate-900 text-white rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="bg-[#091529] text-[#F2A900] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold">{selectedEventIds.length} selected</span>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -1451,8 +1451,8 @@ export default function AdminCMSPage() {
                 </div>
               )}
 
-              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-                <div className="p-4 border-b border-slate-200 flex flex-wrap items-center gap-3">
+              <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] overflow-hidden">
+                <div className="p-4 border-b border-[#091529]/15 flex flex-wrap items-center gap-3">
                   <div className="relative flex-1 min-w-[200px]">
                     <FaSearch className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
@@ -1460,7 +1460,7 @@ export default function AdminCMSPage() {
                       value={eventSearch}
                       onChange={(e) => setEventSearch(e.target.value)}
                       placeholder="Search events..."
-                      className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                      className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-[#091529]/30 text-sm"
                     />
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -1470,8 +1470,8 @@ export default function AdminCMSPage() {
                         onClick={() => setEventFilter(f)}
                         className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize cursor-pointer ${
                           eventFilter === f
-                            ? "bg-slate-900 text-white"
-                            : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                            ? "bg-[#091529] text-[#F2A900]"
+                            : "bg-[#E4ECFA] text-slate-700 hover:bg-slate-200"
                         }`}
                       >
                         {f}
@@ -1480,7 +1480,7 @@ export default function AdminCMSPage() {
                   </div>
                 </div>
 
-                <div className="divide-y divide-slate-200">
+                <div className="divide-y divide-[#091529]/15">
                   {visibleEvents.map((ev) => {
                     const realIdx = eventsDraft.findIndex((x) => x.id === ev.id);
                     const checked = selectedEventIds.includes(ev.id);
@@ -1496,7 +1496,7 @@ export default function AdminCMSPage() {
                           }
                           className="mt-1 shrink-0 cursor-pointer"
                         />
-                        <div className="w-full sm:w-28 h-20 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
+                        <div className="w-full sm:w-28 h-20 rounded-lg overflow-hidden bg-[#E4ECFA] border border-[#091529]/15 shrink-0">
                           {ev.image ? (
                             /* eslint-disable-next-line @next/next/no-img-element */
                             <img src={ev.image} alt={ev.title} className="w-full h-full object-cover" />
@@ -1508,7 +1508,7 @@ export default function AdminCMSPage() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm font-bold text-slate-900">{ev.title}</h3>
+                            <h3 className="text-sm font-bold text-[#091529]">{ev.title}</h3>
                             {ev.isDraft ? (
                               <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
                                 Draft
@@ -1516,15 +1516,15 @@ export default function AdminCMSPage() {
                             ) : (
                               <span
                                 className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                                  ev.isPast ? "bg-slate-100 text-slate-600" : "bg-blue-50 text-[#1246B5]"
+                                  ev.isPast ? "bg-[#E4ECFA] text-slate-600" : "bg-blue-50 text-[#1246B5]"
                                 }`}
                               >
                                 {ev.isPast ? "Past" : "Upcoming"}
                               </span>
                             )}
-                            <span className="text-[11px] text-slate-500">{ev.type}</span>
+                            <span className="text-[11px] text-[#43526B]">{ev.type}</span>
                           </div>
-                          <p className="text-xs text-slate-500 mt-1">
+                          <p className="text-xs text-[#43526B] mt-1">
                             {ev.date} · {ev.time} · {ev.venue || ev.location} · {ev.registered}/{ev.spots ?? ev.capacity ?? 60}
                           </p>
                           {ev.registrationLink && ev.registrationLink !== "#" && (
@@ -1540,7 +1540,7 @@ export default function AdminCMSPage() {
                           <div className="flex flex-wrap gap-1.5 mt-2.5">
                             <button
                               onClick={() => setEditingEvent({ ...ev })}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#091529]/30 text-xs font-medium text-slate-700 hover:bg-[#F4F7FC] cursor-pointer"
                             >
                               <FaEdit className="w-3 h-3" /> Edit
                             </button>
@@ -1557,7 +1557,7 @@ export default function AdminCMSPage() {
                                   `${ev.isDraft ? "Published" : "Unpublished"} ${ev.title}`
                                 );
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#091529]/30 text-xs font-medium text-slate-700 hover:bg-[#F4F7FC] cursor-pointer"
                             >
                               {ev.isDraft ? <FaEye className="w-3 h-3" /> : <FaEyeSlash className="w-3 h-3" />}
                               {ev.isDraft ? "Publish" : "Draft"}
@@ -1570,7 +1570,7 @@ export default function AdminCMSPage() {
                                 setEventsDraft(next);
                                 await saveSection("events", next, "Events");
                               }}
-                              className="px-2.5 py-1 rounded-md border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                              className="px-2.5 py-1 rounded-md border border-[#091529]/30 text-xs font-medium text-slate-700 hover:bg-[#F4F7FC] cursor-pointer"
                             >
                               Mark {ev.isPast ? "Upcoming" : "Past"}
                             </button>
@@ -1586,7 +1586,7 @@ export default function AdminCMSPage() {
                                 })
                               }
                               title="Duplicate event"
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#091529]/30 text-xs text-slate-700 hover:bg-[#F4F7FC] cursor-pointer"
                             >
                               <FaClone className="w-3 h-3" /> Clone
                             </button>
@@ -1598,7 +1598,7 @@ export default function AdminCMSPage() {
                                 await saveSection("events", next, "Events", "Reordered events");
                               }}
                               title="Move up"
-                              className="p-1.5 rounded-md border border-slate-300 text-slate-600 disabled:opacity-30 cursor-pointer"
+                              className="p-1.5 rounded-md border border-[#091529]/30 text-slate-600 disabled:opacity-30 cursor-pointer"
                             >
                               <FaArrowUp className="w-2.5 h-2.5" />
                             </button>
@@ -1610,7 +1610,7 @@ export default function AdminCMSPage() {
                                 await saveSection("events", next, "Events", "Reordered events");
                               }}
                               title="Move down"
-                              className="p-1.5 rounded-md border border-slate-300 text-slate-600 disabled:opacity-30 cursor-pointer"
+                              className="p-1.5 rounded-md border border-[#091529]/30 text-slate-600 disabled:opacity-30 cursor-pointer"
                             >
                               <FaArrowDown className="w-2.5 h-2.5" />
                             </button>
@@ -1631,7 +1631,7 @@ export default function AdminCMSPage() {
                     );
                   })}
                   {visibleEvents.length === 0 && (
-                    <div className="p-8 text-center text-sm text-slate-500">No events match your filter.</div>
+                    <div className="p-8 text-center text-sm text-[#43526B]">No events match your filter.</div>
                   )}
                 </div>
               </div>
@@ -1641,23 +1641,23 @@ export default function AdminCMSPage() {
           {/* TEAM MEMBERS */}
           {tab === "team" && (
             <div className="space-y-5">
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-5 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">Team Members</h2>
-                  <p className="text-xs text-slate-500">
+                  <h2 className="font-display text-3xl uppercase text-[#091529] leading-none tracking-wide">Team Members</h2>
+                  <p className="text-xs text-[#43526B]">
                     Upload photos, pick existing Media Library images, reorder members, or bulk-move generations.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     onClick={handleExportTeamCsv}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#091529]/30 text-xs font-medium text-slate-700 hover:bg-[#F4F7FC] cursor-pointer"
                   >
                     <FaFileCsv className="w-3 h-3" /> CSV
                   </button>
                   <button
                     onClick={() => void resetSection("teamMembers", "Team Members")}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#091529]/30 text-xs font-medium text-slate-700 hover:bg-[#F4F7FC] cursor-pointer"
                   >
                     <FaUndo className="w-3 h-3" /> Reset
                   </button>
@@ -1676,7 +1676,7 @@ export default function AdminCMSPage() {
                         generation: 2,
                       })
                     }
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1246B5] text-white text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1246B5] text-[#F4F7FC] text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
                   >
                     <FaPlus className="w-3 h-3" /> Add member
                   </button>
@@ -1684,16 +1684,16 @@ export default function AdminCMSPage() {
               </div>
 
               {editingMember && (
-                <div className="bg-white border-2 border-[#1246B5]/40 rounded-2xl p-6 space-y-4">
+                <div className="bg-white border-2 border-[#1246B5] rounded-3xl shadow-[6px_6px_0px_0px_#091529] p-6 space-y-4">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-base font-bold text-slate-900">
+                    <h3 className="text-base font-bold text-[#091529]">
                       {teamDraft.some((m) => m.id === editingMember.id)
                         ? `Edit: ${editingMember.name}`
                         : "Add new member"}
                     </h3>
                     <button
                       onClick={() => setEditingMember(null)}
-                      className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                      className="text-xs text-[#43526B] hover:text-slate-800 cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1706,7 +1706,7 @@ export default function AdminCMSPage() {
                         type="text"
                         value={editingMember.name}
                         onChange={(e) => setEditingMember({ ...editingMember, name: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                        className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                       />
                     </div>
                     <div>
@@ -1715,7 +1715,7 @@ export default function AdminCMSPage() {
                         type="text"
                         value={editingMember.role}
                         onChange={(e) => setEditingMember({ ...editingMember, role: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                        className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                       />
                     </div>
                     <div>
@@ -1725,7 +1725,7 @@ export default function AdminCMSPage() {
                         onChange={(e) =>
                           setEditingMember({ ...editingMember, generation: Number(e.target.value) })
                         }
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                        className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm bg-white"
                       >
                         <option value={2}>Gen-2 (Current)</option>
                         <option value={1}>Gen-1 (2025–26)</option>
@@ -1738,7 +1738,7 @@ export default function AdminCMSPage() {
                         type="text"
                         value={editingMember.year}
                         onChange={(e) => setEditingMember({ ...editingMember, year: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                        className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                       />
                     </div>
                   </div>
@@ -1749,14 +1749,14 @@ export default function AdminCMSPage() {
                       rows={2}
                       value={editingMember.bio}
                       onChange={(e) => setEditingMember({ ...editingMember, bio: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                      className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">Profile photo</label>
                     <div className="flex flex-wrap items-center gap-3">
-                      <div className="w-16 h-16 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+                      <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#E4ECFA] border border-[#091529]/15 flex items-center justify-center shrink-0">
                         {editingMember.image ? (
                           /* eslint-disable-next-line @next/next/no-img-element */
                           <img src={editingMember.image} alt="" className="w-full h-full object-cover" />
@@ -1784,7 +1784,7 @@ export default function AdminCMSPage() {
                         type="button"
                         onClick={() => memberFileRef.current?.click()}
                         disabled={uploading}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#091529]/30 bg-[#F4F7FC] text-xs font-medium text-slate-700 hover:bg-[#E4ECFA] cursor-pointer"
                       >
                         <FaUpload className="w-3 h-3" />
                         {uploading ? "Uploading..." : "Upload new photo"}
@@ -1849,13 +1849,13 @@ export default function AdminCMSPage() {
                           setEditingMember(null);
                         }
                       }}
-                      className="px-4 py-2 rounded-lg bg-[#1246B5] text-white text-sm font-semibold hover:bg-[#0B2F80] disabled:opacity-60 cursor-pointer"
+                      className="px-4 py-2 rounded-lg bg-[#1246B5] text-[#F4F7FC] text-sm font-semibold hover:bg-[#0B2F80] disabled:opacity-60 cursor-pointer"
                     >
                       {saving ? "Saving..." : "Save member"}
                     </button>
                     <button
                       onClick={() => setEditingMember(null)}
-                      className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      className="px-4 py-2 rounded-lg border border-[#091529]/30 text-sm font-medium text-slate-700 hover:bg-[#F4F7FC] cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1865,7 +1865,7 @@ export default function AdminCMSPage() {
 
               {/* Bulk Team Actions */}
               {selectedTeamIds.length > 0 && (
-                <div className="bg-slate-900 text-white rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="bg-[#091529] text-[#F2A900] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold">{selectedTeamIds.length} selected</span>
                   <div className="flex flex-wrap gap-2">
                     {[2, 1, 0].map((g) => (
@@ -1916,8 +1916,8 @@ export default function AdminCMSPage() {
                 </div>
               )}
 
-              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-                <div className="p-4 border-b border-slate-200 flex flex-wrap items-center gap-3">
+              <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] overflow-hidden">
+                <div className="p-4 border-b border-[#091529]/15 flex flex-wrap items-center gap-3">
                   <div className="relative flex-1 min-w-[200px]">
                     <FaSearch className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
@@ -1925,7 +1925,7 @@ export default function AdminCMSPage() {
                       value={teamSearch}
                       onChange={(e) => setTeamSearch(e.target.value)}
                       placeholder="Search by name or role..."
-                      className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                      className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-[#091529]/30 text-sm"
                     />
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -1935,8 +1935,8 @@ export default function AdminCMSPage() {
                         onClick={() => setTeamGenFilter(g)}
                         className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
                           teamGenFilter === g
-                            ? "bg-slate-900 text-white"
-                            : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                            ? "bg-[#091529] text-[#F2A900]"
+                            : "bg-[#E4ECFA] text-slate-700 hover:bg-slate-200"
                         }`}
                       >
                         {g === "all"
@@ -1957,7 +1957,7 @@ export default function AdminCMSPage() {
                       <div
                         key={m.id}
                         className={`border rounded-xl p-4 flex flex-col justify-between gap-3 ${
-                          checked ? "border-[#1246B5] bg-blue-50/30" : "border-slate-200"
+                          checked ? "border-[#1246B5] bg-blue-50/30" : "border-[#091529]/15"
                         }`}
                       >
                         <div className="flex items-start gap-3">
@@ -1971,30 +1971,30 @@ export default function AdminCMSPage() {
                             }
                             className="mt-1 shrink-0 cursor-pointer"
                           />
-                          <div className="w-12 h-12 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+                          <div className="w-12 h-12 rounded-xl overflow-hidden bg-[#E4ECFA] border border-[#091529]/15 shrink-0 flex items-center justify-center">
                             {m.image ? (
                               /* eslint-disable-next-line @next/next/no-img-element */
                               <img src={m.image} alt={m.name} className="w-full h-full object-cover" />
                             ) : (
-                              <span className="text-xs font-bold text-slate-500">
+                              <span className="text-xs font-bold text-[#43526B]">
                                 {m.name.split(/\s+/).slice(0, 2).map((s) => s[0]).join("")}
                               </span>
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
-                              <h3 className="text-sm font-bold text-slate-900 truncate">{m.name}</h3>
+                              <h3 className="text-sm font-bold text-[#091529] truncate">{m.name}</h3>
                               {m.isLead && <FaStar className="w-3 h-3 text-amber-500 shrink-0" title="Lead" />}
                             </div>
                             <p className="text-xs text-[#1246B5] font-medium truncate">{m.role}</p>
-                            <p className="text-[11px] text-slate-500">Gen-{m.generation} · {m.year}</p>
+                            <p className="text-[11px] text-[#43526B]">Gen-{m.generation} · {m.year}</p>
                           </div>
                         </div>
 
                         <div className="flex flex-wrap gap-1.5">
                           <button
                             onClick={() => setEditingMember({ ...m })}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#091529]/30 text-xs font-medium text-slate-700 hover:bg-[#F4F7FC] cursor-pointer"
                           >
                             <FaEdit className="w-3 h-3" /> Edit
                           </button>
@@ -2053,7 +2053,7 @@ export default function AdminCMSPage() {
                               await saveSection("teamMembers", next, "Team Members", "Reordered team");
                             }}
                             title="Move up"
-                            className="p-1.5 rounded-md border border-slate-300 text-slate-600 disabled:opacity-30 cursor-pointer"
+                            className="p-1.5 rounded-md border border-[#091529]/30 text-slate-600 disabled:opacity-30 cursor-pointer"
                           >
                             <FaArrowUp className="w-2.5 h-2.5" />
                           </button>
@@ -2065,7 +2065,7 @@ export default function AdminCMSPage() {
                               await saveSection("teamMembers", next, "Team Members", "Reordered team");
                             }}
                             title="Move down"
-                            className="p-1.5 rounded-md border border-slate-300 text-slate-600 disabled:opacity-30 cursor-pointer"
+                            className="p-1.5 rounded-md border border-[#091529]/30 text-slate-600 disabled:opacity-30 cursor-pointer"
                           >
                             <FaArrowDown className="w-2.5 h-2.5" />
                           </button>
@@ -2086,7 +2086,7 @@ export default function AdminCMSPage() {
                     );
                   })}
                   {visibleTeam.length === 0 && (
-                    <div className="col-span-full py-10 text-center text-sm text-slate-500">
+                    <div className="col-span-full py-10 text-center text-sm text-[#43526B]">
                       No members match your filter.
                     </div>
                   )}
@@ -2097,11 +2097,11 @@ export default function AdminCMSPage() {
 
           {/* MEDIA LIBRARY */}
           {tab === "media" && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
+            <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">Media Library</h2>
-                  <p className="text-xs text-slate-500">
+                  <h2 className="font-display text-3xl uppercase text-[#091529] leading-none tracking-wide">Media Library</h2>
+                  <p className="text-xs text-[#43526B]">
                     Click <strong>Assign</strong> on any image to set it as a Team Member photo or Event poster immediately.
                   </p>
                 </div>
@@ -2112,8 +2112,8 @@ export default function AdminCMSPage() {
                       onClick={() => setMediaFolder(folder)}
                       className={`px-3.5 py-1.5 rounded-lg text-xs font-medium capitalize cursor-pointer ${
                         mediaFolder === folder
-                          ? "bg-[#1246B5] text-white"
-                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          ? "bg-[#1246B5] text-[#F4F7FC]"
+                          : "bg-[#E4ECFA] text-slate-700 hover:bg-slate-200"
                       }`}
                     >
                       {folder}/ ({allMedia[folder].length})
@@ -2121,7 +2121,7 @@ export default function AdminCMSPage() {
                   ))}
                   <button
                     onClick={() => void loadAllMedia(adminKey)}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg border border-[#091529]/30 text-xs text-slate-600 hover:bg-[#F4F7FC] cursor-pointer"
                   >
                     Refresh
                   </button>
@@ -2145,8 +2145,8 @@ export default function AdminCMSPage() {
                     await uploadToBlob(file, mediaFolder);
                   }
                 }}
-                className={`border-2 border-dashed rounded-xl p-6 text-center transition-colors ${
-                  dragActive ? "border-[#1246B5] bg-blue-50" : "border-slate-300 bg-slate-50"
+                className={`border-2 border-dashed border-[#1246B5]/40 rounded-2xl p-6 text-center transition-colors ${
+                  dragActive ? "border-[#1246B5] bg-blue-50" : "border-[#091529]/30 bg-[#F4F7FC]"
                 }`}
               >
                 <input
@@ -2175,7 +2175,7 @@ export default function AdminCMSPage() {
                     browse files
                   </button>
                 </p>
-                <label className="mt-2 inline-flex items-center gap-1.5 text-xs text-slate-500 cursor-pointer">
+                <label className="mt-2 inline-flex items-center gap-1.5 text-xs text-[#43526B] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={compressImages}
@@ -2197,7 +2197,7 @@ export default function AdminCMSPage() {
                     value={mediaSearch}
                     onChange={(e) => setMediaSearch(e.target.value)}
                     placeholder="Filter filenames..."
-                    className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                    className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-[#091529]/30 text-sm"
                   />
                 </div>
                 <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer">
@@ -2211,9 +2211,9 @@ export default function AdminCMSPage() {
               </div>
 
               {mediaLoading ? (
-                <div className="py-12 text-center text-sm text-slate-500">Loading files...</div>
+                <div className="py-12 text-center text-sm text-[#43526B]">Loading files...</div>
               ) : activeFolderMedia.length === 0 ? (
-                <div className="py-12 text-center text-sm text-slate-500">
+                <div className="py-12 text-center text-sm text-[#43526B]">
                   No images match your filter in <code>{mediaFolder}/</code>.
                 </div>
               ) : (
@@ -2223,10 +2223,10 @@ export default function AdminCMSPage() {
                     return (
                       <div
                         key={item.url}
-                        className="border border-slate-200 rounded-xl overflow-hidden flex flex-col justify-between"
+                        className="border border-[#091529]/15 rounded-xl overflow-hidden flex flex-col justify-between"
                       >
                         <div>
-                          <div className="h-44 w-full bg-slate-100 border-b border-slate-200 relative">
+                          <div className="h-44 w-full bg-[#E4ECFA] border-b border-[#091529]/15 relative">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src={item.url} alt={item.pathname} className="w-full h-full object-cover" />
                             {usedBy.length > 0 ? (
@@ -2241,7 +2241,7 @@ export default function AdminCMSPage() {
                           </div>
                           <div className="p-3">
                             <p className="text-xs font-semibold text-slate-800 truncate">{item.pathname}</p>
-                            <p className="text-[11px] text-slate-500 mt-0.5">
+                            <p className="text-[11px] text-[#43526B] mt-0.5">
                               {formatBytes(item.size)} · {new Date(item.uploadedAt).toLocaleDateString()}
                             </p>
                             {usedBy.length > 0 && (
@@ -2261,14 +2261,14 @@ export default function AdminCMSPage() {
                                 search: "",
                               })
                             }
-                            className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#1246B5] text-white text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
+                            className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#1246B5] text-[#F4F7FC] text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
                           >
                             <FaLink className="w-3 h-3" />
                             Assign
                           </button>
                           <button
                             onClick={() => void copyText(item.url)}
-                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#091529]/30 text-xs font-medium text-slate-700 hover:bg-[#F4F7FC] cursor-pointer"
                             title="Copy URL"
                           >
                             {copiedUrl === item.url ? (
@@ -2295,25 +2295,25 @@ export default function AdminCMSPage() {
 
           {/* ANNOUNCEMENT BANNER */}
           {tab === "banner" && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
+            <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">Announcement Banner</h2>
-                  <p className="text-xs text-slate-500">
+                  <h2 className="font-display text-3xl uppercase text-[#091529] leading-none tracking-wide">Announcement Banner</h2>
+                  <p className="text-xs text-[#43526B]">
                     Show a dismissible announcement bar across the top of the entire public website.
                   </p>
                 </div>
                 <div className="flex gap-2">
                   <button
                     onClick={() => void resetSection("announcement", "Announcement Banner")}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#091529]/30 text-xs font-medium text-slate-700 cursor-pointer"
                   >
                     <FaUndo className="w-3 h-3" /> Reset
                   </button>
                   <button
                     disabled={saving}
                     onClick={() => void saveSection("announcement", bannerDraft, "Announcement Banner")}
-                    className="px-4 py-2 rounded-lg bg-[#1246B5] text-white text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-[#1246B5] text-[#F4F7FC] text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
                   >
                     {saving ? "Saving..." : "Save banner"}
                   </button>
@@ -2321,8 +2321,8 @@ export default function AdminCMSPage() {
               </div>
 
               {/* Live preview */}
-              <div className="rounded-xl overflow-hidden border border-slate-200">
-                <p className="text-[11px] font-semibold text-slate-500 bg-slate-50 px-3 py-1.5 border-b border-slate-200">
+              <div className="rounded-xl overflow-hidden border border-[#091529]/15">
+                <p className="text-[11px] font-semibold text-[#43526B] bg-[#F4F7FC] px-3 py-1.5 border-b border-[#091529]/15">
                   Live preview
                 </p>
                 <div className={`px-4 py-2 text-xs font-bold flex items-center justify-center gap-2 ${BANNER_PREVIEW_CLASSES[bannerDraft.theme]}`}>
@@ -2357,7 +2357,7 @@ export default function AdminCMSPage() {
                       markDirty("banner");
                     }}
                     placeholder="Registrations close tonight at 8 PM!"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                   />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2371,7 +2371,7 @@ export default function AdminCMSPage() {
                         markDirty("banner");
                       }}
                       placeholder="Register Now"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                      className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                     />
                   </div>
                   <div>
@@ -2384,7 +2384,7 @@ export default function AdminCMSPage() {
                         markDirty("banner");
                       }}
                       placeholder="/events or https://forms.gle/..."
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                      className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                     />
                   </div>
                 </div>
@@ -2413,16 +2413,16 @@ export default function AdminCMSPage() {
 
           {/* FAQS */}
           {tab === "faqs" && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
+            <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">FAQs</h2>
-                  <p className="text-xs text-slate-500">Edit, reorder, add, or remove homepage FAQs.</p>
+                  <h2 className="font-display text-3xl uppercase text-[#091529] leading-none tracking-wide">FAQs</h2>
+                  <p className="text-xs text-[#43526B]">Edit, reorder, add, or remove homepage FAQs.</p>
                 </div>
                 <div className="flex gap-2">
                   <button
                     onClick={() => void resetSection("faqs", "FAQs")}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#091529]/30 text-xs font-medium text-slate-700 cursor-pointer"
                   >
                     <FaUndo className="w-3 h-3" /> Reset
                   </button>
@@ -2431,14 +2431,14 @@ export default function AdminCMSPage() {
                       setFaqsDraft([...faqsDraft, { id: Date.now(), question: "", answer: "" }]);
                       markDirty("faqs");
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#091529] text-[#F2A900] text-xs font-semibold cursor-pointer"
                   >
                     <FaPlus className="w-3 h-3" /> Add FAQ
                   </button>
                   <button
                     disabled={saving}
                     onClick={() => void saveSection("faqs", faqsDraft, "FAQs")}
-                    className="px-4 py-2 rounded-lg bg-[#1246B5] text-white text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-[#1246B5] text-[#F4F7FC] text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
                   >
                     {saving ? "Saving..." : "Save changes"}
                   </button>
@@ -2447,7 +2447,7 @@ export default function AdminCMSPage() {
 
               <div className="space-y-4">
                 {faqsDraft.map((faq, idx) => (
-                  <div key={faq.id} className="border border-slate-200 rounded-xl p-4 space-y-2.5">
+                  <div key={faq.id} className="border border-[#091529]/15 rounded-xl p-4 space-y-2.5">
                     <div className="flex items-center gap-2">
                       <input
                         type="text"
@@ -2459,7 +2459,7 @@ export default function AdminCMSPage() {
                           markDirty("faqs");
                         }}
                         placeholder="Question"
-                        className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-sm font-medium"
+                        className="flex-1 px-3 py-2 rounded-lg border border-[#091529]/30 text-sm font-medium"
                       />
                       <button
                         disabled={idx === 0}
@@ -2467,7 +2467,7 @@ export default function AdminCMSPage() {
                           setFaqsDraft(moveItem(faqsDraft, idx, -1));
                           markDirty("faqs");
                         }}
-                        className="p-2 rounded-lg border border-slate-300 text-slate-600 disabled:opacity-30 cursor-pointer"
+                        className="p-2 rounded-lg border border-[#091529]/30 text-slate-600 disabled:opacity-30 cursor-pointer"
                       >
                         <FaArrowUp className="w-3 h-3" />
                       </button>
@@ -2477,7 +2477,7 @@ export default function AdminCMSPage() {
                           setFaqsDraft(moveItem(faqsDraft, idx, 1));
                           markDirty("faqs");
                         }}
-                        className="p-2 rounded-lg border border-slate-300 text-slate-600 disabled:opacity-30 cursor-pointer"
+                        className="p-2 rounded-lg border border-[#091529]/30 text-slate-600 disabled:opacity-30 cursor-pointer"
                       >
                         <FaArrowDown className="w-3 h-3" />
                       </button>
@@ -2502,7 +2502,7 @@ export default function AdminCMSPage() {
                         markDirty("faqs");
                       }}
                       placeholder="Answer"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                      className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                     />
                   </div>
                 ))}
@@ -2512,16 +2512,16 @@ export default function AdminCMSPage() {
 
           {/* PARTNERS */}
           {tab === "partners" && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
+            <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">Placement Partners</h2>
-                  <p className="text-xs text-slate-500">Manage partner names, tier badges, and display order.</p>
+                  <h2 className="font-display text-3xl uppercase text-[#091529] leading-none tracking-wide">Placement Partners</h2>
+                  <p className="text-xs text-[#43526B]">Manage partner names, tier badges, and display order.</p>
                 </div>
                 <div className="flex gap-2">
                   <button
                     onClick={() => void resetSection("sponsors", "Partners")}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#091529]/30 text-xs font-medium text-slate-700 cursor-pointer"
                   >
                     <FaUndo className="w-3 h-3" /> Reset
                   </button>
@@ -2533,14 +2533,14 @@ export default function AdminCMSPage() {
                       ]);
                       markDirty("partners");
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#091529] text-[#F2A900] text-xs font-semibold cursor-pointer"
                   >
                     <FaPlus className="w-3 h-3" /> Add partner
                   </button>
                   <button
                     disabled={saving}
                     onClick={() => void saveSection("sponsors", sponsorsDraft, "Partners")}
-                    className="px-4 py-2 rounded-lg bg-[#1246B5] text-white text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-[#1246B5] text-[#F4F7FC] text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
                   >
                     {saving ? "Saving..." : "Save changes"}
                   </button>
@@ -2549,7 +2549,7 @@ export default function AdminCMSPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {sponsorsDraft.map((p, idx) => (
-                  <div key={p.id} className="border border-slate-200 rounded-xl p-3 flex items-center gap-2">
+                  <div key={p.id} className="border border-[#091529]/15 rounded-xl p-3 flex items-center gap-2">
                     <input
                       type="text"
                       value={p.name}
@@ -2560,7 +2560,7 @@ export default function AdminCMSPage() {
                         markDirty("partners");
                       }}
                       placeholder="Partner name"
-                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 text-sm"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-[#091529]/30 text-sm"
                     />
                     <select
                       value={p.tier}
@@ -2570,7 +2570,7 @@ export default function AdminCMSPage() {
                         setSponsorsDraft(next);
                         markDirty("partners");
                       }}
-                      className="px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                      className="px-2 py-1.5 rounded-lg border border-[#091529]/30 text-xs bg-white"
                     >
                       {PARTNER_TIERS.map((tier) => (
                         <option key={tier} value={tier}>{tier}</option>
@@ -2582,7 +2582,7 @@ export default function AdminCMSPage() {
                         setSponsorsDraft(moveItem(sponsorsDraft, idx, -1));
                         markDirty("partners");
                       }}
-                      className="p-1.5 rounded border border-slate-300 text-slate-500 disabled:opacity-30 cursor-pointer"
+                      className="p-1.5 rounded border border-[#091529]/30 text-[#43526B] disabled:opacity-30 cursor-pointer"
                     >
                       <FaArrowUp className="w-2.5 h-2.5" />
                     </button>
@@ -2604,23 +2604,23 @@ export default function AdminCMSPage() {
           {/* TRACKS & TECH STACK */}
           {tab === "tracks" && (
             <div className="space-y-5">
-              <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+              <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-bold text-slate-900">ECS Core Tracks</h2>
-                    <p className="text-xs text-slate-500">Edit the 4 domain cards on the homepage.</p>
+                    <h2 className="text-lg font-bold text-[#091529]">ECS Core Tracks</h2>
+                    <p className="text-xs text-[#43526B]">Edit the 4 domain cards on the homepage.</p>
                   </div>
                   <div className="flex gap-2">
                     <button
                       onClick={() => void resetSection("features", "ECS Tracks")}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#091529]/30 text-xs font-medium text-slate-700 cursor-pointer"
                     >
                       <FaUndo className="w-3 h-3" /> Reset
                     </button>
                     <button
                       disabled={saving}
                       onClick={() => void saveSection("features", featuresDraft, "ECS Tracks")}
-                      className="px-4 py-2 rounded-lg bg-[#1246B5] text-white text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
+                      className="px-4 py-2 rounded-lg bg-[#1246B5] text-[#F4F7FC] text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
                     >
                       {saving ? "Saving..." : "Save tracks"}
                     </button>
@@ -2629,7 +2629,7 @@ export default function AdminCMSPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {featuresDraft.map((feat, idx) => (
-                    <div key={idx} className="border border-slate-200 rounded-xl p-4 space-y-2">
+                    <div key={idx} className="border border-[#091529]/15 rounded-xl p-4 space-y-2">
                       <input
                         type="text"
                         value={feat.title}
@@ -2639,7 +2639,7 @@ export default function AdminCMSPage() {
                           setFeaturesDraft(next);
                           markDirty("tracks");
                         }}
-                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-sm font-semibold"
+                        className="w-full px-3 py-1.5 rounded-lg border border-[#091529]/30 text-sm font-semibold"
                       />
                       <textarea
                         rows={2}
@@ -2650,30 +2650,30 @@ export default function AdminCMSPage() {
                           setFeaturesDraft(next);
                           markDirty("tracks");
                         }}
-                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+                        className="w-full px-3 py-1.5 rounded-lg border border-[#091529]/30 text-xs"
                       />
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+              <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-bold text-slate-900">Tech Stack Marquee</h2>
-                    <p className="text-xs text-slate-500">Add or remove technologies scrolling on the homepage.</p>
+                    <h2 className="text-lg font-bold text-[#091529]">Tech Stack Marquee</h2>
+                    <p className="text-xs text-[#43526B]">Add or remove technologies scrolling on the homepage.</p>
                   </div>
                   <div className="flex gap-2">
                     <button
                       onClick={() => void resetSection("techStack", "Tech Stack")}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#091529]/30 text-xs font-medium text-slate-700 cursor-pointer"
                     >
                       <FaUndo className="w-3 h-3" /> Reset
                     </button>
                     <button
                       disabled={saving}
                       onClick={() => void saveSection("techStack", stackDraft, "Tech Stack")}
-                      className="px-4 py-2 rounded-lg bg-[#1246B5] text-white text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
+                      className="px-4 py-2 rounded-lg bg-[#1246B5] text-[#F4F7FC] text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
                     >
                       {saving ? "Saving..." : "Save stack"}
                     </button>
@@ -2686,7 +2686,7 @@ export default function AdminCMSPage() {
                     value={newTech}
                     onChange={(e) => setNewTech(e.target.value)}
                     placeholder="Add tool (e.g. STM32, Rust)"
-                    className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    className="flex-1 px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                   />
                   <button
                     onClick={() => {
@@ -2696,7 +2696,7 @@ export default function AdminCMSPage() {
                       setNewTech("");
                       markDirty("tracks");
                     }}
-                    className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-[#091529] text-[#F2A900] text-xs font-semibold cursor-pointer"
                   >
                     Add
                   </button>
@@ -2706,7 +2706,7 @@ export default function AdminCMSPage() {
                   {stackDraft.map((item, idx) => (
                     <span
                       key={`${item}-${idx}`}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 border border-slate-200 text-xs font-medium text-slate-800"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E4ECFA] border border-[#091529]/15 text-xs font-medium text-slate-800"
                     >
                       {item}
                       <button
@@ -2727,25 +2727,25 @@ export default function AdminCMSPage() {
 
           {/* CLUB INFO */}
           {tab === "info" && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+            <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">Club Info &amp; Contact</h2>
-                  <p className="text-xs text-slate-500">
+                  <h2 className="font-display text-3xl uppercase text-[#091529] leading-none tracking-wide">Club Info &amp; Contact</h2>
+                  <p className="text-xs text-[#43526B]">
                     Updates both the <strong>Footer</strong> and the <strong>/contact</strong> page live.
                   </p>
                 </div>
                 <div className="flex gap-2">
                   <button
                     onClick={() => void resetSection("siteInfo", "Club Info")}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#091529]/30 text-xs font-medium text-slate-700 cursor-pointer"
                   >
                     <FaUndo className="w-3 h-3" /> Reset
                   </button>
                   <button
                     disabled={saving}
                     onClick={() => void saveSection("siteInfo", infoDraft, "Club Info")}
-                    className="px-4 py-2 rounded-lg bg-[#1246B5] text-white text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-[#1246B5] text-[#F4F7FC] text-xs font-semibold hover:bg-[#0B2F80] cursor-pointer"
                   >
                     {saving ? "Saving..." : "Save info"}
                   </button>
@@ -2762,7 +2762,7 @@ export default function AdminCMSPage() {
                       setInfoDraft({ ...infoDraft, instagramHandle: e.target.value });
                       markDirty("info");
                     }}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                   />
                 </div>
                 <div>
@@ -2774,7 +2774,7 @@ export default function AdminCMSPage() {
                       setInfoDraft({ ...infoDraft, instagramUrl: e.target.value });
                       markDirty("info");
                     }}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                   />
                 </div>
                 <div>
@@ -2786,7 +2786,7 @@ export default function AdminCMSPage() {
                       setInfoDraft({ ...infoDraft, phone: e.target.value });
                       markDirty("info");
                     }}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                   />
                 </div>
                 <div>
@@ -2798,7 +2798,7 @@ export default function AdminCMSPage() {
                       setInfoDraft({ ...infoDraft, email: e.target.value });
                       markDirty("info");
                     }}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                   />
                 </div>
               </div>
@@ -2812,7 +2812,7 @@ export default function AdminCMSPage() {
                     setInfoDraft({ ...infoDraft, address: e.target.value });
                     markDirty("info");
                   }}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                  className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                 />
               </div>
 
@@ -2825,7 +2825,7 @@ export default function AdminCMSPage() {
                     setInfoDraft({ ...infoDraft, tagline: e.target.value });
                     markDirty("info");
                   }}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                  className="w-full px-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                 />
               </div>
             </div>
@@ -2835,42 +2835,42 @@ export default function AdminCMSPage() {
           {tab === "backup" && (
             <div className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+                <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
                   <div className="flex items-center gap-2.5">
                     <FaDownload className="w-4 h-4 text-[#1246B5]" />
-                    <h2 className="text-base font-bold text-slate-900">Export Backups &amp; Reports</h2>
+                    <h2 className="text-base font-bold text-[#091529]">Export Backups &amp; Reports</h2>
                   </div>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-[#43526B]">
                     Download a full snapshot of your website content or spreadsheet-ready CSV files.
                   </p>
                   <div className="flex flex-col gap-2">
                     <button
                       onClick={handleExportBackup}
-                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-lg bg-[#1246B5] text-white text-sm font-semibold hover:bg-[#0B2F80] cursor-pointer"
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-lg bg-[#1246B5] text-[#F4F7FC] text-sm font-semibold hover:bg-[#0B2F80] cursor-pointer"
                     >
                       <FaDownload className="w-3.5 h-3.5" /> Download full JSON backup
                     </button>
                     <button
                       onClick={handleExportTeamCsv}
-                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 cursor-pointer"
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-lg border border-[#091529]/30 text-slate-700 text-sm font-medium hover:bg-[#F4F7FC] cursor-pointer"
                     >
                       <FaFileCsv className="w-3.5 h-3.5" /> Export Team Roster (CSV)
                     </button>
                     <button
                       onClick={handleExportEventsCsv}
-                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 cursor-pointer"
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-lg border border-[#091529]/30 text-slate-700 text-sm font-medium hover:bg-[#F4F7FC] cursor-pointer"
                     >
                       <FaFileCsv className="w-3.5 h-3.5" /> Export Events List (CSV)
                     </button>
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+                <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
                   <div className="flex items-center gap-2.5">
                     <FaFileImport className="w-4 h-4 text-emerald-600" />
-                    <h2 className="text-base font-bold text-slate-900">Restore from JSON Backup</h2>
+                    <h2 className="text-base font-bold text-[#091529]">Restore from JSON Backup</h2>
                   </div>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-[#43526B]">
                     Upload a previously exported backup file. You will see a summary before anything is overwritten.
                   </p>
                   <input
@@ -2886,7 +2886,7 @@ export default function AdminCMSPage() {
                   />
                   <button
                     onClick={() => backupInputRef.current?.click()}
-                    className="w-full py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 cursor-pointer"
+                    className="w-full py-2.5 rounded-lg border border-[#091529]/30 text-slate-700 text-sm font-semibold hover:bg-[#F4F7FC] cursor-pointer"
                   >
                     Select JSON backup file
                   </button>
@@ -2926,27 +2926,27 @@ export default function AdminCMSPage() {
       {/* MODAL: Assign Media Library Image to Member / Event */}
       {assignModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden">
-            <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-3">
+          <div className="bg-white rounded-3xl border-2 border-[#091529] shadow-[8px_8px_0px_0px_#091529] w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="p-4 border-b border-[#091529]/15 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={assignModal.url} alt="" className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0" />
+                <img src={assignModal.url} alt="" className="w-10 h-10 rounded-lg object-cover border border-[#091529]/15 shrink-0" />
                 <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-slate-900">Assign Image</h3>
-                  <p className="text-[11px] text-slate-500 truncate">{assignModal.pathname}</p>
+                  <h3 className="text-sm font-bold text-[#091529]">Assign Image</h3>
+                  <p className="text-[11px] text-[#43526B] truncate">{assignModal.pathname}</p>
                 </div>
               </div>
-              <button onClick={() => setAssignModal(null)} className="p-1.5 rounded hover:bg-slate-100 cursor-pointer">
-                <FaTimes className="w-4 h-4 text-slate-500" />
+              <button onClick={() => setAssignModal(null)} className="p-1.5 rounded hover:bg-[#E4ECFA] cursor-pointer">
+                <FaTimes className="w-4 h-4 text-[#43526B]" />
               </button>
             </div>
 
-            <div className="p-4 border-b border-slate-100 space-y-3">
+            <div className="p-4 border-b-2 border-[#091529]/10 space-y-3">
               <div className="flex gap-2">
                 <button
                   onClick={() => setAssignModal({ ...assignModal, targetType: "team", search: "" })}
                   className={`flex-1 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                    assignModal.targetType === "team" ? "bg-[#1246B5] text-white" : "bg-slate-100 text-slate-700"
+                    assignModal.targetType === "team" ? "bg-[#1246B5] text-[#F4F7FC]" : "bg-[#E4ECFA] text-slate-700"
                   }`}
                 >
                   Team Members ({teamDraft.length})
@@ -2954,7 +2954,7 @@ export default function AdminCMSPage() {
                 <button
                   onClick={() => setAssignModal({ ...assignModal, targetType: "events", search: "" })}
                   className={`flex-1 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                    assignModal.targetType === "events" ? "bg-[#1246B5] text-white" : "bg-slate-100 text-slate-700"
+                    assignModal.targetType === "events" ? "bg-[#1246B5] text-[#F4F7FC]" : "bg-[#E4ECFA] text-slate-700"
                   }`}
                 >
                   Events ({eventsDraft.length})
@@ -2968,12 +2968,12 @@ export default function AdminCMSPage() {
                   value={assignModal.search}
                   onChange={(e) => setAssignModal({ ...assignModal, search: e.target.value })}
                   placeholder={assignModal.targetType === "team" ? "Type member name or role..." : "Type event title..."}
-                  className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-sm"
+                  className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#091529]/30 text-sm"
                 />
               </div>
             </div>
 
-            <div className="overflow-y-auto divide-y divide-slate-100 flex-1">
+            <div className="overflow-y-auto divide-y divide-[#091529]/10 flex-1">
               {assignModal.targetType === "team"
                 ? teamDraft
                     .filter((m) => {
@@ -2988,8 +2988,8 @@ export default function AdminCMSPage() {
                         className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-blue-50 text-left cursor-pointer"
                       >
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 truncate">{m.name}</p>
-                          <p className="text-xs text-slate-500 truncate">{m.role} · Gen-{m.generation}</p>
+                          <p className="text-sm font-semibold text-[#091529] truncate">{m.name}</p>
+                          <p className="text-xs text-[#43526B] truncate">{m.role} · Gen-{m.generation}</p>
                         </div>
                         <span className="text-xs font-semibold text-[#1246B5] shrink-0 flex items-center gap-1">
                           <FaUserCheck className="w-3 h-3" /> Assign
@@ -3009,8 +3009,8 @@ export default function AdminCMSPage() {
                         className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-blue-50 text-left cursor-pointer"
                       >
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 truncate">{ev.title}</p>
-                          <p className="text-xs text-slate-500 truncate">{ev.date} · {ev.type}</p>
+                          <p className="text-sm font-semibold text-[#091529] truncate">{ev.title}</p>
+                          <p className="text-xs text-[#43526B] truncate">{ev.date} · {ev.type}</p>
                         </div>
                         <span className="text-xs font-semibold text-[#1246B5] shrink-0">Assign</span>
                       </button>
@@ -3023,11 +3023,11 @@ export default function AdminCMSPage() {
       {/* MODAL: Pick Existing Image from Media Library (for Editor) */}
       {pickerModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
-            <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-3">
+          <div className="bg-white rounded-3xl border-2 border-[#091529] shadow-[8px_8px_0px_0px_#091529] w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="p-4 border-b border-[#091529]/15 flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">Pick from Media Library</h3>
-                <p className="text-[11px] text-slate-500">Select any uploaded image to assign it immediately.</p>
+                <h3 className="text-sm font-bold text-[#091529]">Pick from Media Library</h3>
+                <p className="text-[11px] text-[#43526B]">Select any uploaded image to assign it immediately.</p>
               </div>
               <div className="flex items-center gap-2">
                 {(["team", "events"] as MediaFolder[]).map((f) => (
@@ -3035,21 +3035,21 @@ export default function AdminCMSPage() {
                     key={f}
                     onClick={() => setPickerModal({ ...pickerModal, folder: f })}
                     className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize cursor-pointer ${
-                      pickerModal.folder === f ? "bg-[#1246B5] text-white" : "bg-slate-100 text-slate-700"
+                      pickerModal.folder === f ? "bg-[#1246B5] text-[#F4F7FC]" : "bg-[#E4ECFA] text-slate-700"
                     }`}
                   >
                     {f}/
                   </button>
                 ))}
-                <button onClick={() => setPickerModal(null)} className="p-1.5 rounded hover:bg-slate-100 cursor-pointer">
-                  <FaTimes className="w-4 h-4 text-slate-500" />
+                <button onClick={() => setPickerModal(null)} className="p-1.5 rounded hover:bg-[#E4ECFA] cursor-pointer">
+                  <FaTimes className="w-4 h-4 text-[#43526B]" />
                 </button>
               </div>
             </div>
 
             <div className="p-4 overflow-y-auto flex-1">
               {allMedia[pickerModal.folder].length === 0 ? (
-                <p className="text-sm text-slate-500 text-center py-10">
+                <p className="text-sm text-[#43526B] text-center py-10">
                   No images in <code>{pickerModal.folder}/</code> yet. Upload one from the Media Library tab.
                 </p>
               ) : (
@@ -3058,9 +3058,9 @@ export default function AdminCMSPage() {
                     <button
                       key={item.url}
                       onClick={() => pickerModal.onSelect(item.url)}
-                      className="group border border-slate-200 rounded-xl overflow-hidden hover:border-[#1246B5] text-left cursor-pointer"
+                      className="group border border-[#091529]/15 rounded-xl overflow-hidden hover:border-[#1246B5] text-left cursor-pointer"
                     >
-                      <div className="h-28 w-full bg-slate-100">
+                      <div className="h-28 w-full bg-[#E4ECFA]">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={item.url} alt={item.pathname} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
                       </div>
@@ -3079,8 +3079,8 @@ export default function AdminCMSPage() {
       {/* MODAL: Global Quick Jump (Cmd/Ctrl + K) */}
       {quickJumpOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-start justify-center pt-24 p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="p-3 border-b border-slate-200 flex items-center gap-2">
+          <div className="bg-white rounded-3xl border-2 border-[#091529] shadow-[8px_8px_0px_0px_#091529] w-full max-w-lg overflow-hidden">
+            <div className="p-3 border-b border-[#091529]/15 flex items-center gap-2">
               <FaSearch className="w-4 h-4 text-slate-400 ml-1" />
               <input
                 type="text"
@@ -3106,7 +3106,7 @@ export default function AdminCMSPage() {
                       setQuickJumpOpen(false);
                       setQuickJumpQuery("");
                     }}
-                    className="w-full px-3 py-2 rounded-lg hover:bg-slate-100 text-left text-sm font-medium text-slate-800 cursor-pointer flex items-center justify-between"
+                    className="w-full px-3 py-2 rounded-lg hover:bg-[#E4ECFA] text-left text-sm font-medium text-slate-800 cursor-pointer flex items-center justify-between"
                   >
                     <span className="truncate">{ev.title}</span>
                     <span className="text-[11px] text-slate-400">{ev.date}</span>
@@ -3124,7 +3124,7 @@ export default function AdminCMSPage() {
                       setQuickJumpOpen(false);
                       setQuickJumpQuery("");
                     }}
-                    className="w-full px-3 py-2 rounded-lg hover:bg-slate-100 text-left text-sm font-medium text-slate-800 cursor-pointer flex items-center justify-between"
+                    className="w-full px-3 py-2 rounded-lg hover:bg-[#E4ECFA] text-left text-sm font-medium text-slate-800 cursor-pointer flex items-center justify-between"
                   >
                     <span className="truncate">{m.name}</span>
                     <span className="text-[11px] text-slate-400">{m.role}</span>
