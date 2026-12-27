@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import Link from "next/link";
 import {
   FaThLarge,
   FaCalendarAlt,
@@ -60,7 +61,7 @@ import {
   FaGlobe,
 } from "react-icons/fa";
 import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
-import CommandHub2027, { computeReadinessScore } from "./CommandHub2027";
+import WorkspaceHub, { computeReadinessScore } from "./WorkspaceHub";
 import {
   useSiteContent,
   type FeatureItem,
@@ -78,7 +79,7 @@ import RolesManager from "./RolesManager";
 
 type SectionTab =
   | "overview"
-  | "hub2027"
+  | "workspace"
   | "events"
   | "team"
   | "media"
@@ -1423,7 +1424,7 @@ export default function AdminCMSPage() {
   // --- SIGN-IN SCREEN ---
   if (!adminKey) {
     return (
-      <main className="min-h-screen bg-[#F4F7FC] crav-grain pt-32 pb-20 px-4">
+      <main className="min-h-screen bg-[#F4F7FC] crav-grain pt-16 pb-20 px-4">
         <div className="max-w-sm mx-auto bg-white border-2 border-[#091529] rounded-3xl shadow-[6px_6px_0px_0px_#091529] p-8">
           <div className="flex items-center gap-3 mb-6">
             <div className="w-11 h-11 rounded-2xl bg-[#1246B5] text-[#F2A900] border-2 border-[#091529] shadow-[3px_3px_0px_0px_#091529] flex items-center justify-center">
@@ -1433,7 +1434,7 @@ export default function AdminCMSPage() {
               <h1 className="font-display text-3xl uppercase text-[#091529] leading-none tracking-wide">
                 Elite Club <span className="text-[#1246B5]">Admin</span>
               </h1>
-              <p className="text-xs text-[#43526B] font-medium">Manage your entire website live</p>
+              <p className="text-xs text-[#43526B] font-medium">Owner &amp; Assigned Technical Members — sign in with your password.</p>
             </div>
           </div>
 
@@ -1464,6 +1465,15 @@ export default function AdminCMSPage() {
               {authError}
             </p>
           )}
+
+          <div className="mt-5 pt-4 border-t border-[#091529]/10 text-center">
+            <Link
+              href="/"
+              className="text-xs font-bold text-[#43526B] hover:text-[#1246B5] transition-colors"
+            >
+              ← Back to Website
+            </Link>
+          </div>
         </div>
       </main>
     );
@@ -1494,7 +1504,7 @@ export default function AdminCMSPage() {
     dirty?: boolean;
   }[] = [
     { id: "overview", label: "Overview", icon: FaThLarge },
-    { id: "hub2027", label: "2027 Hub", count: computeReadinessScore({ events: eventsDraft, teamMembers: teamDraft, faqs: faqsDraft, sponsors: sponsorsDraft, siteInfo: infoDraft }), icon: FaRocket },
+    { id: "workspace", label: "Workspace", count: computeReadinessScore({ events: eventsDraft, teamMembers: teamDraft, faqs: faqsDraft, sponsors: sponsorsDraft, siteInfo: infoDraft }), icon: FaRocket },
     { id: "events", label: "Events", count: eventsDraft.length, icon: FaCalendarAlt },
     { id: "team", label: "Team", count: teamDraft.length, icon: FaUsers },
     { id: "media", label: "Media", count: totalMediaCount, icon: FaImage },
@@ -1537,7 +1547,7 @@ export default function AdminCMSPage() {
 
   const canAccessTab = (t: SectionTab): boolean => {
     if (effectiveIsOwner) return true;
-    if (t === "overview" || t === "hub2027") return true;
+    if (t === "overview" || t === "workspace") return true;
     if (t === "roles" || t === "backup") return false;
     if (t === "events") return effectiveAllowed.includes("events");
     if (t === "team") return effectiveAllowed.includes("teamMembers");
@@ -1607,11 +1617,11 @@ export default function AdminCMSPage() {
     mediaSort !== "newest";
 
   return (
-    <main className={`min-h-screen crav-grain pt-24 pb-28 px-4 transition-colors ${darkAdmin ? "bg-[#091529]/95" : "bg-[#F4F7FC]"}`}>
+    <main className={`min-h-screen crav-grain pt-6 pb-28 px-4 transition-colors ${darkAdmin ? "bg-[#091529]/95" : "bg-[#F4F7FC]"}`}>
       <div className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-6 items-start">
         {/* Sidebar */}
         <aside
-          className={`w-full shrink-0 bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-3 lg:sticky lg:top-24 transition-all ${
+          className={`w-full shrink-0 bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-3 lg:sticky lg:top-6 transition-all ${
             sidebarCompact ? "lg:w-20" : "lg:w-64"
           }`}
         >
@@ -1735,6 +1745,9 @@ export default function AdminCMSPage() {
                 </a>
                 <a href="/contact" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
                   Contact
+                </a>
+                <a href="/admin" target="_blank" rel="noopener noreferrer" className="text-[#1246B5] hover:underline">
+                  Open in New Tab ↗
                 </a>
               </div>
             )}
@@ -2039,9 +2052,9 @@ export default function AdminCMSPage() {
             </div>
           )}
 
-          {/* 2027 COMMAND HUB */}
-          {tab === "hub2027" && (
-            <CommandHub2027
+          {/* ADMIN & TEAM WORKSPACE */}
+          {tab === "workspace" && (
+            <WorkspaceHub
               events={eventsDraft}
               teamMembers={teamDraft}
               faqs={faqsDraft}
@@ -2051,11 +2064,29 @@ export default function AdminCMSPage() {
               siteInfo={infoDraft}
               announcement={bannerDraft}
               mediaCount={totalMediaCount}
-              scratchpad={scratchpad}
-              onCreateEventFromTemplate={(ev) => {
-                setTab("events");
-                setEditingEvent(ev);
+              isOwner={effectiveIsOwner}
+              userName={effectiveUserName}
+              roleLabel={effectiveRoleLabel}
+              allowedSections={effectiveAllowed}
+              draftOnly={effectiveDraftOnly}
+              readOnly={effectiveReadOnly}
+              canDelete={effectiveIsOwner || (previewAsUser ? previewAsUser.canDelete : Boolean(authSession?.canDelete))}
+              canExport={effectiveIsOwner || (previewAsUser ? previewAsUser.canExport : Boolean(authSession?.canExport))}
+              expiresAt={previewAsUser ? previewAsUser.expiresAt : authSession?.expiresAt}
+              roleUsers={roleUsers}
+              onPublishEvent={(eventId) => {
+                const prev = eventsDraft;
+                const next = eventsDraft.map((e) => (e.id === eventId ? { ...e, isDraft: false } : e));
+                void optimisticSave("events", next, prev, "Published draft event", {
+                  applyLocal: setEventsDraft,
+                  allowUndo: true,
+                });
               }}
+              onEditEvent={(ev) => {
+                setTab("events");
+                setEditingEvent({ ...ev });
+              }}
+              onNavigateTab={(t) => setTab(t as SectionTab)}
               onCopyText={(text, label) => void copyText(text, label)}
               onUpdateEventRegistered={(eventId, nextRegistered) => {
                 const prev = eventsDraft;
@@ -5323,11 +5354,11 @@ export default function AdminCMSPage() {
                         const diag = {
                           exportedAt: new Date().toISOString(),
                           cms: { events: eventsDraft, teamMembers: teamDraft, faqs: faqsDraft, sponsors: sponsorsDraft, features: featuresDraft, techStack: stackDraft, siteInfo: infoDraft, announcement: bannerDraft, maintenance: maintenanceDraft },
-                          hub2027: {
+                          workspace: {
+                            tasks: localStorage.getItem("elite_ws_tasks"),
+                            notes: localStorage.getItem("elite_ws_notes"),
                             scratchpad,
                             pinnedEventIds,
-                            kpis: localStorage.getItem("elite_2027_kpis"),
-                            checklist: localStorage.getItem("elite_2027_checklist"),
                             budget: localStorage.getItem("elite_2027_budget"),
                             checkins: localStorage.getItem("elite_2027_checkins"),
                             agenda: localStorage.getItem("elite_2027_agenda"),
@@ -5339,7 +5370,7 @@ export default function AdminCMSPage() {
                       }}
                       className="w-full py-2.5 rounded-full border-2 border-[#091529] bg-[#F2A900] text-[#091529] text-xs font-extrabold uppercase cursor-pointer flex items-center justify-center gap-2"
                     >
-                      <FaDatabase /> Export Full 2027 Diagnostic
+                      <FaDatabase /> Export Full Diagnostic JSON
                     </button>
                     <button
                       onClick={handleExportTeamCsv}

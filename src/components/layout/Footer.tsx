@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
+import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
 import { FaInstagram, FaMapMarkerAlt, FaPhoneAlt, FaEnvelope, FaArrowRight, FaLock } from "react-icons/fa";
 import { useSiteContent } from "@/lib/SiteContentContext";
@@ -23,6 +24,9 @@ const footerLinks = {
 
 export default function Footer() {
   const { siteInfo } = useSiteContent();
+  const pathname = usePathname();
+
+  if (pathname === "/admin") return null;
 
   return (
     <footer className="relative bg-[#091529] text-[#F4F7FC] border-t-4 border-[#1246B5] overflow-hidden">
@@ -153,6 +157,8 @@ export default function Footer() {
           </span>
           <Link
             href="/admin"
+            target="_blank"
+            rel="noopener noreferrer"
             prefetch={false}
             className="inline-flex items-center gap-1.5 text-[#F4F7FC]/70 hover:text-[#F2A900] transition-colors font-semibold cursor-pointer relative z-10"
           >

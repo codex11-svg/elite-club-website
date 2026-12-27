@@ -126,6 +126,8 @@ export default function Navbar() {
     }
   };
 
+  if (pathname === "/admin") return null;
+
   return (
     <>
       <motion.nav

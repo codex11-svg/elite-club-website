@@ -158,8 +158,12 @@ export default function RolesManager({
   const [draft, setDraft] = useState<UserDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [nowMs, setNowMs] = useState<number | null>(null);
+  const [portalUrl, setPortalUrl] = useState("/admin");
   useEffect(() => {
-    const id = window.setTimeout(() => setNowMs(Date.now()), 0);
+    const id = window.setTimeout(() => {
+      setNowMs(Date.now());
+      setPortalUrl(`${window.location.origin}/admin`);
+    }, 0);
     return () => window.clearTimeout(id);
   }, []);
 
@@ -213,7 +217,7 @@ export default function RolesManager({
       if (Array.isArray(json.users)) onUsersChange(json.users);
       if (draft.password.trim()) {
         onCopyText(
-          `Elite Club Admin Access\nName: ${draft.name}\nRole: ${draft.roleLabel}\nPassword: ${draft.password.trim()}\nPortal: /admin`,
+          `Elite Club Admin Access\nName: ${draft.name}\nRole: ${draft.roleLabel}\nPassword: ${draft.password.trim()}\nLogin Portal: ${portalUrl}`,
           "Saved & copied login invite!"
         );
       } else {
@@ -342,6 +346,30 @@ export default function RolesManager({
           >
             <FaPlus className="w-3 h-3" /> Assign Role
           </button>
+        </div>
+        <div className="w-full pt-3 mt-1 border-t border-[#091529]/10 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs text-[#43526B] flex flex-wrap items-center gap-2 min-w-0">
+            <span className="font-extrabold uppercase tracking-wider text-[#091529]">Member Login Portal:</span>
+            <code className="px-2.5 py-1 rounded-lg bg-[#F4F7FC] border border-[#091529]/20 text-[#1246B5] font-bold text-xs break-all">{portalUrl}</code>
+            <span className="text-[11px]">(opens standalone in a new tab)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onCopyText(portalUrl, "Login portal URL copied!")}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-[#091529] text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer"
+            >
+              <FaCopy className="w-3 h-3" /> Copy Login Link
+            </button>
+            <a
+              href="/admin"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border-2 border-[#1246B5] bg-[#1246B5]/10 text-[#1246B5] text-xs font-bold hover:bg-[#1246B5] hover:text-white transition-colors"
+            >
+              Open ↗
+            </a>
+          </div>
         </div>
       </div>
 
@@ -637,7 +665,7 @@ export default function RolesManager({
                   <button
                     onClick={() =>
                       onCopyText(
-                        `Elite Club Admin Invite\nRole: ${u.roleLabel} (${u.name})\nAllowed: ${u.allowedSections.join(", ")}\nPortal: /admin`,
+                        `Elite Club Admin Invite\nRole: ${u.roleLabel} (${u.name})\nAllowed: ${u.allowedSections.join(", ")}\nLogin Portal: ${portalUrl}`,
                         "Role summary copied!"
                       )
                     }
