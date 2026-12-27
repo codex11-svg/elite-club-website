@@ -42,6 +42,16 @@ export interface SitePagesConfig {
   showTechStack: boolean;
 }
 
+export interface AnnouncementHistoryItem {
+  id: string;
+  text: string;
+  badge?: AnnouncementBanner["badge"];
+  link?: string;
+  linkLabel?: string;
+  theme?: AnnouncementBanner["theme"];
+  publishedAt: string;
+}
+
 export interface AnnouncementBanner {
   enabled: boolean;
   text: string;
@@ -49,9 +59,14 @@ export interface AnnouncementBanner {
   linkLabel: string;
   theme: "blue" | "amber" | "teal" | "dark";
   icon?: "bullhorn" | "bolt" | "calendar" | "star" | "rocket";
+  badge?: "NEW" | "URGENT" | "EVENT" | "FACULTY" | "RESULT";
+  audience?: "all" | "students" | "faculty";
+  pinned?: boolean;
   dismissible?: boolean;
+  startsAt?: string;
   expiresAt?: string;
   updatedAt?: string;
+  history?: AnnouncementHistoryItem[];
 }
 
 export interface MaintenanceConfig {
@@ -100,9 +115,14 @@ export const defaultAnnouncement: AnnouncementBanner = {
   linkLabel: "View Events",
   theme: "amber",
   icon: "bullhorn",
+  badge: "NEW",
+  audience: "all",
+  pinned: false,
   dismissible: true,
+  startsAt: "",
   expiresAt: "",
   updatedAt: "",
+  history: [],
 };
 
 export const defaultMaintenance: MaintenanceConfig = {

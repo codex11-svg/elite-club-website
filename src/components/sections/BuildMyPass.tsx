@@ -17,11 +17,32 @@ import {
   FaCopy,
   FaPrint,
   FaCheckCircle,
+  FaSearch,
+  FaExclamationTriangle,
+  FaTimes,
 } from "react-icons/fa";
 import { useSiteContent } from "@/lib/SiteContentContext";
 
 type PassType = "student" | "faculty";
 type PassThemeKey = "blue" | "amber" | "teal" | "navy";
+type BuilderMode = "create" | "lookup";
+
+interface SavedPassRecord {
+  id: string;
+  passId: string;
+  passType: PassType;
+  name: string;
+  subtitle: string;
+  group: string;
+  detail: string;
+  theme: PassThemeKey;
+  edition: string;
+  photoDataUrl?: string;
+  facultyId?: number;
+  createdAt: string;
+}
+
+const ROLL_NO_REGEX = /^\d{2}EC\d{2}$/i;
 
 const THEMES: Record<
   PassThemeKey,
@@ -79,27 +100,6 @@ const STUDENT_TRACKS = [
   "Core Member",
 ];
 
-const FACULTY_DESIGNATIONS = [
-  "HOD",
-  "Professor",
-  "Associate Professor",
-  "Assistant Professor",
-  "Faculty Mentor",
-  "Lab In-Charge",
-];
-
-function makePreviewId(type: PassType, name: string): string {
-  const year = new Date().getFullYear();
-  const prefix = type === "faculty" ? "FAC" : "STD";
-  let hash = 0;
-  const seed = `${type}:${name || "ELITE"}`;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  }
-  const code = (hash % 0xffff).toString(16).toUpperCase().padStart(4, "0");
-  return `ELT-${year}-${prefix}-${code}`;
-}
-
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "EC";
@@ -134,8 +134,8 @@ function buildMatrix(passId: string): boolean[][] {
   return grid;
 }
 
-/** Resize uploaded avatar images client-side so PNG rendering stays instant and crisp */
-async function resizeImageToDataUrl(file: File, maxSize = 512): Promise<string> {
+/** Resize uploaded avatar images client-side so PNG rendering & cloud storage stay compact */
+async function resizeImageToDataUrl(file: File, maxSize = 360): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Could not read image file."));
@@ -160,9 +160,9 @@ async function resizeImageToDataUrl(file: File, maxSize = 512): Promise<string> 
         }
         ctx.drawImage(img, 0, 0, w, h);
         try {
-          resolve(c.toDataURL("image/webp", 0.88));
+          resolve(c.toDataURL("image/webp", 0.8));
         } catch {
-          resolve(c.toDataURL("image/jpeg", 0.88));
+          resolve(c.toDataURL("image/jpeg", 0.8));
         }
       };
       img.src = reader.result;
@@ -171,14 +171,13 @@ async function resizeImageToDataUrl(file: File, maxSize = 512): Promise<string> 
   });
 }
 
-/** Reliable clipboard copy with textarea fallback for restricted browsers / WebViews */
 async function copyToClipboard(text: string): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      // fall through to execCommand fallback
+      // fall through
     }
   }
   try {
@@ -197,7 +196,6 @@ async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
-/** Load image for canvas export; returns null on CORS/network failure instead of tainting canvas */
 async function loadSafeCanvasImage(src: string): Promise<HTMLImageElement | null> {
   if (!src) return null;
   const isDataOrLocal = src.startsWith("data:") || src.startsWith("/");
@@ -226,20 +224,35 @@ export default function BuildMyPass() {
     [faculty]
   );
 
+  const [mode, setMode] = useState<BuilderMode>("create");
+
+  // Create form state
   const [passType, setPassType] = useState<PassType>("student");
   const [name, setName] = useState("");
-  const [studentYear, setStudentYear] = useState("TE");
+  const [studentYear, setStudentYear] = useState("SE");
   const [studentTrack, setStudentTrack] = useState("IoT & Embedded");
   const [studentRoll, setStudentRoll] = useState("");
 
+  const [activeFacultyId, setActiveFacultyId] = useState<number | null>(null);
   const [facultyDesignation, setFacultyDesignation] = useState("Faculty Mentor");
   const [facultyDept, setFacultyDept] = useState("Dept. of ECS");
   const [facultySpec, setFacultySpec] = useState("");
-  const [activeFacultyId, setActiveFacultyId] = useState<number | null>(null);
 
   const [theme, setTheme] = useState<PassThemeKey>("blue");
   const [photoDataUrl, setPhotoDataUrl] = useState<string>("");
   const [issuedPassId, setIssuedPassId] = useState<string>("");
+  const [existingPassConflict, setExistingPassConflict] = useState<string>("");
+
+  // Pop-up confirmation modal before one-time pass generation
+  const [showPhotoModal, setShowPhotoModal] = useState(false);
+
+  // Lookup state
+  const [lookupInput, setLookupInput] = useState("");
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState("");
+  const [foundPass, setFoundPass] = useState<SavedPassRecord | null>(null);
+
+  // Shared UI status
   const [issuing, setIssuing] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -248,16 +261,51 @@ export default function BuildMyPass() {
   const [copiedId, setCopiedId] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  const activeTheme = THEMES[theme];
-  const displayName = name.trim() || (passType === "faculty" ? "Prof. Your Name" : "Your Name");
-  const subtitle = passType === "faculty" ? facultyDesignation : `${studentYear} · ECS`;
-  const group = passType === "faculty" ? facultyDept : studentTrack;
-  const detail = passType === "faculty" ? facultySpec.trim() : studentRoll.trim();
-  const passId = issuedPassId || makePreviewId(passType, displayName);
+  const normalizedRoll = studentRoll.trim().toUpperCase();
+  const isRollValid = ROLL_NO_REGEX.test(normalizedRoll);
+
+  // Selected card values depend on whether we are viewing a looked-up pass or creating one
+  const isViewingLookup = mode === "lookup" && foundPass !== null;
+  const activeType: PassType = isViewingLookup ? foundPass.passType : passType;
+  const activeThemeKey: PassThemeKey = isViewingLookup ? foundPass.theme : theme;
+  const activeTheme = THEMES[activeThemeKey] || THEMES.blue;
+
+  const displayName = isViewingLookup
+    ? foundPass.name
+    : name.trim() || (passType === "faculty" ? "Select Faculty Below" : "Your Name");
+  const subtitle = isViewingLookup
+    ? foundPass.subtitle
+    : passType === "faculty"
+    ? facultyDesignation
+    : `${studentYear} · ECS`;
+  const group = isViewingLookup
+    ? foundPass.group
+    : passType === "faculty"
+    ? facultyDept
+    : studentTrack;
+  const detail = isViewingLookup
+    ? foundPass.detail
+    : passType === "faculty"
+    ? facultySpec.trim()
+    : normalizedRoll;
+  const activePhoto = isViewingLookup ? foundPass.photoDataUrl || "" : photoDataUrl;
+
+  const previewPassId =
+    passType === "faculty"
+      ? activeFacultyId
+        ? `FAC-${String(activeFacultyId).slice(-6).toUpperCase()}`
+        : "FAC-SELECT"
+      : isRollValid
+      ? normalizedRoll
+      : "XXECXX";
+
+  const passId = isViewingLookup ? foundPass.passId : issuedPassId || previewPassId;
+  const isVerified = isViewingLookup || Boolean(issuedPassId);
   const matrix = useMemo(() => buildMatrix(passId), [passId]);
 
   const invalidateIssued = () => {
     if (issuedPassId) setIssuedPassId("");
+    if (existingPassConflict) setExistingPassConflict("");
     setFeedback(null);
   };
 
@@ -272,7 +320,7 @@ export default function BuildMyPass() {
       return;
     }
     try {
-      const resized = await resizeImageToDataUrl(file, 512);
+      const resized = await resizeImageToDataUrl(file, 360);
       setPhotoDataUrl(resized);
       setFeedback({ type: "ok", text: "Photo added to your pass!" });
     } catch {
@@ -281,9 +329,19 @@ export default function BuildMyPass() {
     if (fileRef.current) fileRef.current.value = "";
   };
 
-  const handleApplyFacultyPreset = (memberId: number) => {
-    const picked = visibleFaculty.find((f) => f.id === memberId);
-    if (!picked) return;
+  const handleSelectFaculty = (memberIdStr: string) => {
+    const id = Number(memberIdStr);
+    const picked = visibleFaculty.find((f) => f.id === id);
+    invalidateIssued();
+    if (!picked) {
+      setActiveFacultyId(null);
+      setName("");
+      setFacultyDesignation("Faculty Mentor");
+      setFacultyDept("Dept. of ECS");
+      setFacultySpec("");
+      setPhotoDataUrl("");
+      return;
+    }
     setPassType("faculty");
     setActiveFacultyId(picked.id);
     setName(picked.name);
@@ -291,18 +349,47 @@ export default function BuildMyPass() {
     setFacultyDept(picked.department || "Dept. of ECS");
     setFacultySpec((picked.specialization || "").replace(/\.$/, ""));
     setPhotoDataUrl(picked.image || "");
-    setIssuedPassId("");
-    setFeedback({ type: "ok", text: `Loaded ${picked.name}'s profile.` });
+    setFeedback({ type: "ok", text: `Verified faculty selected: ${picked.name}` });
   };
 
-  const handleIssuePass = async () => {
-    if (issuing) return;
-    if (!name.trim()) {
-      setFeedback({ type: "err", text: "Enter your full name first to issue an official pass." });
-      return;
+  const handleRequestIssuePass = () => {
+    if (issuing || issuedPassId) return;
+    setExistingPassConflict("");
+    setFeedback(null);
+
+    if (passType === "student") {
+      if (!name.trim()) {
+        setFeedback({ type: "err", text: "Enter your full name first." });
+        return;
+      }
+      if (!isRollValid) {
+        setFeedback({
+          type: "err",
+          text: "Only ECS students with a Roll No matching XXECXX (e.g. 24EC40) can build a pass.",
+        });
+        return;
+      }
+    } else {
+      if (!activeFacultyId || !name.trim()) {
+        setFeedback({
+          type: "err",
+          text: "Only faculty added by the Admin can build a Faculty Pass. Select your name from the dropdown.",
+        });
+        return;
+      }
     }
+
+    // Open one-time generation confirmation pop-up (reminds to add photo before locking)
+    setShowPhotoModal(true);
+  };
+
+  const handleConfirmIssuePass = async () => {
+    setShowPhotoModal(false);
+    if (issuing) return;
     setIssuing(true);
     setFeedback(null);
+    setExistingPassConflict("");
+
     try {
       const res = await fetch("/api/passes", {
         method: "POST",
@@ -312,34 +399,80 @@ export default function BuildMyPass() {
           name: name.trim(),
           subtitle,
           group,
-          detail,
+          detail: passType === "student" ? normalizedRoll : facultySpec.trim(),
           theme,
           edition: `${new Date().getFullYear()} Official Pass`,
+          photoDataUrl: photoDataUrl || undefined,
+          facultyId: passType === "faculty" ? activeFacultyId : undefined,
         }),
       });
       const json = (await res.json().catch(() => ({}))) as {
-        pass?: { passId: string };
+        pass?: SavedPassRecord;
         error?: string;
+        existingPassId?: string;
         savedToCloud?: boolean;
       };
+
+      if (res.status === 409 && json.existingPassId) {
+        setExistingPassConflict(json.existingPassId);
+        setFeedback({
+          type: "err",
+          text:
+            json.error ||
+            `Pass ${json.existingPassId} already exists. Passes cannot be generated again.`,
+        });
+        return;
+      }
+
       if (!res.ok || !json.pass) {
         setFeedback({ type: "err", text: json.error || "Could not issue pass right now." });
         return;
       }
+
       setIssuedPassId(json.pass.passId);
       setFeedback({
         type: "ok",
         text: json.savedToCloud
-          ? `Official pass ${json.pass.passId} issued and saved! Admins can verify it anytime.`
+          ? `Official pass ${json.pass.passId} created! Save it or view it anytime using your Pass ID.`
           : `Pass ${json.pass.passId} generated! (Cloud storage not connected locally.)`,
       });
     } catch {
       setFeedback({
         type: "err",
-        text: "Network error while issuing pass. You can still download the PNG badge!",
+        text: "Network error while issuing pass. Please try again.",
       });
     } finally {
       setIssuing(false);
+    }
+  };
+
+  const handleLookupPass = async (overrideId?: string) => {
+    const query = (overrideId ?? lookupInput).trim().toUpperCase();
+    if (!query) {
+      setLookupError("Enter your Pass ID or Roll No (e.g. 24EC40 or FAC-1).");
+      return;
+    }
+    setLookupInput(query);
+    setLookupLoading(true);
+    setLookupError("");
+    setFoundPass(null);
+    try {
+      const res = await fetch(`/api/passes?passId=${encodeURIComponent(query)}`, {
+        cache: "no-store",
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        pass?: SavedPassRecord;
+        error?: string;
+      };
+      if (!res.ok || !json.pass) {
+        setLookupError(json.error || `No issued pass found for "${query}".`);
+        return;
+      }
+      setFoundPass(json.pass);
+    } catch {
+      setLookupError("Network error while looking up pass. Please try again.");
+    } finally {
+      setLookupLoading(false);
     }
   };
 
@@ -350,7 +483,6 @@ export default function BuildMyPass() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
 
-    // Background grid
     ctx.fillStyle = "#F4F7FC";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = "rgba(18, 70, 181, 0.10)";
@@ -362,13 +494,11 @@ export default function BuildMyPass() {
       }
     }
 
-    // Lanyard punch hole
     ctx.fillStyle = "#091529";
     ctx.beginPath();
     ctx.roundRect(410, 42, 140, 26, 13);
     ctx.fill();
 
-    // Card hard shadow
     const cx = 80;
     const cy = 92;
     const cw = 800;
@@ -378,7 +508,6 @@ export default function BuildMyPass() {
     ctx.roundRect(cx + 22, cy + 22, cw, ch, 48);
     ctx.fill();
 
-    // Card body
     ctx.fillStyle = activeTheme.bg;
     ctx.strokeStyle = "#091529";
     ctx.lineWidth = 10;
@@ -387,7 +516,6 @@ export default function BuildMyPass() {
     ctx.fill();
     ctx.stroke();
 
-    // Top badge chip
     ctx.fillStyle = activeTheme.accentBg;
     ctx.beginPath();
     ctx.roundRect(cx + 56, cy + 56, 330, 58, 29);
@@ -395,9 +523,8 @@ export default function BuildMyPass() {
     ctx.stroke();
     ctx.fillStyle = activeTheme.accentText;
     ctx.font = "900 24px system-ui, sans-serif";
-    ctx.fillText(passType === "faculty" ? "FACULTY PASS" : "STUDENT PASS", cx + 96, cy + 94);
+    ctx.fillText(activeType === "faculty" ? "FACULTY PASS" : "STUDENT PASS", cx + 96, cy + 94);
 
-    // Handle top right
     ctx.fillStyle = activeTheme.text;
     ctx.globalAlpha = 0.85;
     ctx.font = "800 22px system-ui, sans-serif";
@@ -406,11 +533,10 @@ export default function BuildMyPass() {
     ctx.textAlign = "left";
     ctx.globalAlpha = 1;
 
-    // Avatar circle (CORS-safe image loading with initials fallback)
     const ax = 480;
     const ay = cy + 290;
     const ar = 115;
-    const loadedImg = photoDataUrl ? await loadSafeCanvasImage(photoDataUrl) : null;
+    const loadedImg = activePhoto ? await loadSafeCanvasImage(activePhoto) : null;
 
     ctx.save();
     ctx.beginPath();
@@ -436,26 +562,22 @@ export default function BuildMyPass() {
     }
     ctx.restore();
 
-    // Avatar stroke
     ctx.strokeStyle = "#091529";
     ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.arc(ax, ay, ar, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Name
     ctx.fillStyle = activeTheme.text;
     ctx.textAlign = "center";
     ctx.font = "900 56px system-ui, sans-serif";
     ctx.fillText(displayName.toUpperCase(), 480, cy + 485, cw - 96);
 
-    // Subtitle
     ctx.font = "800 28px system-ui, sans-serif";
     ctx.globalAlpha = 0.92;
     ctx.fillText(subtitle, 480, cy + 540, cw - 96);
     ctx.globalAlpha = 1;
 
-    // Metadata box
     ctx.fillStyle = "rgba(255,255,255,0.14)";
     ctx.strokeStyle =
       activeTheme.text === "#FFFFFF" ? "rgba(255,255,255,0.3)" : "rgba(9,21,41,0.2)";
@@ -469,7 +591,7 @@ export default function BuildMyPass() {
     ctx.fillStyle = activeTheme.text;
     ctx.globalAlpha = 0.78;
     ctx.font = "800 18px system-ui, sans-serif";
-    ctx.fillText(passType === "faculty" ? "DEPARTMENT" : "TRACK / SQUAD", cx + 88, cy + 634);
+    ctx.fillText(activeType === "faculty" ? "DEPARTMENT" : "TRACK / SQUAD", cx + 88, cy + 634);
     ctx.globalAlpha = 1;
     ctx.font = "900 30px system-ui, sans-serif";
     ctx.fillText(group, cx + 88, cy + 672, cw - 180);
@@ -478,7 +600,7 @@ export default function BuildMyPass() {
       ctx.globalAlpha = 0.85;
       ctx.font = "700 22px system-ui, sans-serif";
       ctx.fillText(
-        passType === "faculty" ? `Domain: ${detail}` : `ID / Roll: ${detail}`,
+        activeType === "faculty" ? `Domain: ${detail}` : `Roll No: ${detail}`,
         cx + 88,
         cy + 716,
         cw - 180
@@ -486,7 +608,6 @@ export default function BuildMyPass() {
       ctx.globalAlpha = 1;
     }
 
-    // Bottom QR + Pass ID white strip
     ctx.fillStyle = "#FFFFFF";
     ctx.strokeStyle = "#091529";
     ctx.lineWidth = 6;
@@ -509,10 +630,10 @@ export default function BuildMyPass() {
 
     ctx.fillStyle = "#43526B";
     ctx.font = "800 18px system-ui, sans-serif";
-    ctx.fillText(issuedPassId ? "VERIFIED PASS ID" : "OFFICIAL PASS ID", cx + 290, cy + 872);
+    ctx.fillText(isVerified ? "VERIFIED PASS ID" : "OFFICIAL PASS ID", cx + 290, cy + 872);
     ctx.fillStyle = "#1246B5";
-    ctx.font = "900 34px monospace";
-    ctx.fillText(passId, cx + 290, cy + 920);
+    ctx.font = "900 38px monospace";
+    ctx.fillText(passId, cx + 290, cy + 924);
     ctx.fillStyle = "#091529";
     ctx.font = "700 20px system-ui, sans-serif";
     ctx.fillText("The Elite Club · Dept. of ECS", cx + 290, cy + 966);
@@ -552,9 +673,7 @@ export default function BuildMyPass() {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      if (objectUrl) {
-        window.setTimeout(() => URL.revokeObjectURL(objectUrl!), 1500);
-      }
+      if (objectUrl) window.setTimeout(() => URL.revokeObjectURL(objectUrl!), 1500);
 
       setSavedPng(true);
       setFeedback({ type: "ok", text: `Downloaded ${filename}` });
@@ -562,7 +681,7 @@ export default function BuildMyPass() {
     } catch {
       setFeedback({
         type: "err",
-        text: "PNG export failed (likely photo security restriction). Try re-uploading your photo.",
+        text: "PNG export failed. Try re-uploading your photo.",
       });
     } finally {
       setDownloading(false);
@@ -596,15 +715,13 @@ export default function BuildMyPass() {
       setCopiedId(true);
       setFeedback({ type: "ok", text: `Copied Pass ID: ${passId}` });
       window.setTimeout(() => setCopiedId(false), 1800);
-    } else {
-      setFeedback({ type: "err", text: "Could not copy Pass ID automatically." });
     }
   };
 
   const handleShare = async () => {
     const shareText = `Check out my ${
-      passType === "faculty" ? "Faculty" : "Student"
-    } Pass for The Elite Club (AIKTC Dept. of ECS) — Pass ID: ${passId}. Build yours & tag @eliteclub_aiktc!`;
+      activeType === "faculty" ? "Faculty" : "Student"
+    } Pass for The Elite Club (AIKTC Dept. of ECS) — Pass ID: ${passId}. Build or view yours & tag @eliteclub_aiktc!`;
     const url = typeof window !== "undefined" ? `${window.location.origin}/#build-my-pass` : "";
 
     if (typeof navigator !== "undefined" && navigator.share) {
@@ -614,7 +731,6 @@ export default function BuildMyPass() {
         window.setTimeout(() => setCopiedShare(false), 2200);
         return;
       } catch (err) {
-        // User cancelled share sheet -> don't show error
         if (err instanceof Error && err.name === "AbortError") return;
       }
     }
@@ -622,10 +738,8 @@ export default function BuildMyPass() {
     const ok = await copyToClipboard(`${shareText} ${url}`.trim());
     if (ok) {
       setCopiedShare(true);
-      setFeedback({ type: "ok", text: "Share link & Pass details copied to clipboard!" });
+      setFeedback({ type: "ok", text: "Share link & Pass details copied!" });
       window.setTimeout(() => setCopiedShare(false), 2200);
-    } else {
-      setFeedback({ type: "err", text: "Could not share or copy automatically." });
     }
   };
 
@@ -636,13 +750,14 @@ export default function BuildMyPass() {
     setPhotoDataUrl("");
     setActiveFacultyId(null);
     setIssuedPassId("");
+    setExistingPassConflict("");
     setFeedback(null);
     if (fileRef.current) fileRef.current.value = "";
   };
 
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(
     `I just built my official ${
-      passType === "faculty" ? "Faculty" : "Student"
+      activeType === "faculty" ? "Faculty" : "Student"
     } Pass for The Elite Club (AIKTC Dept. of ECS)!\nName: ${displayName}\nPass ID: ${passId}\nTag @eliteclub_aiktc\n${
       typeof window !== "undefined" ? `${window.location.origin}/#build-my-pass` : ""
     }`
@@ -653,390 +768,575 @@ export default function BuildMyPass() {
       id="build-my-pass"
       className="py-16 sm:py-22 bg-[#FFFFFF] border-b-2 border-[#091529] scroll-mt-20"
     >
+      {/* Hidden shared file input */}
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => void handlePhotoPick(e.target.files?.[0] || null)}
+      />
+
+      {/* One-Time Generation Photo Confirmation Pop-Up */}
+      <AnimatePresence>
+        {showPhotoModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] bg-[#091529]/65 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setShowPhotoModal(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 12 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white border-4 border-[#091529] rounded-3xl shadow-[10px_10px_0px_0px_#091529] p-6 space-y-5 relative"
+            >
+              <button
+                type="button"
+                onClick={() => setShowPhotoModal(false)}
+                aria-label="Close popup"
+                className="absolute top-4 right-4 p-2 rounded-full hover:bg-[#E4ECFA] text-[#091529] cursor-pointer"
+              >
+                <FaTimes className="w-4 h-4" />
+              </button>
+
+              <div className="flex items-start gap-3 pr-6">
+                <div className="w-12 h-12 rounded-2xl bg-[#F2A900] text-[#091529] border-2 border-[#091529] flex items-center justify-center shrink-0">
+                  <FaExclamationTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-display text-2xl uppercase text-[#091529] leading-none">
+                    One-Time <span className="text-[#1246B5]">Pass Warning</span>
+                  </h3>
+                  <p className="text-xs font-semibold text-[#43526B] mt-1 leading-relaxed">
+                    Pass ID <span className="font-mono font-black text-[#091529]">{previewPassId}</span>{" "}
+                    can only be generated <strong>once</strong>. You won&apos;t be able to regenerate it
+                    or change your photo afterward.
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-[#F4F7FC] border-2 border-[#091529]/15 rounded-2xl p-4 flex items-center gap-4">
+                <div className="w-16 h-16 rounded-full border-2 border-[#091529] bg-white overflow-hidden flex items-center justify-center shrink-0">
+                  {photoDataUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={photoDataUrl}
+                      alt="Preview"
+                      className="w-full h-full object-cover object-top"
+                    />
+                  ) : (
+                    <FaCamera className="w-5 h-5 text-[#43526B]" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-xs font-extrabold text-[#091529]">
+                    {photoDataUrl ? "Photo attached ✓" : "No photo added yet!"}
+                  </p>
+                  <p className="text-[11px] font-medium text-[#43526B]">
+                    {photoDataUrl
+                      ? "Your photo will be locked into this official pass."
+                      : "We recommend adding your photo before generating."}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E4ECFA] border border-[#091529] text-[11px] font-extrabold text-[#1246B5] hover:bg-[#F2A900] hover:text-[#091529] cursor-pointer mt-1"
+                  >
+                    <FaCamera className="w-3 h-3" />
+                    {photoDataUrl ? "Change Photo" : "Add Photo Now"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmIssuePass()}
+                  className="flex-1 crav-sticker-sm min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                >
+                  <FaShieldAlt className="w-3.5 h-3.5" />
+                  {photoDataUrl ? "Confirm & Generate" : "Generate Without Photo"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPhotoModal(false)}
+                  className="min-h-[44px] px-5 py-3 rounded-full border-2 border-[#091529]/25 text-xs font-bold text-[#43526B] hover:border-[#091529] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          {/* Left Builder Controls */}
+          {/* Left Builder / Lookup Controls */}
           <div className="lg:col-span-7 space-y-5">
             <div>
               <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#1246B5] border-2 border-[#091529] text-[#F4F7FC] text-[11px] font-extrabold uppercase tracking-wider mb-3 shadow-[3px_3px_0_0_#091529]">
                 <FaIdBadge className="w-3.5 h-3.5 text-[#F2A900]" />
-                Build My Pass
+                ECS Verified Passes
               </span>
               <h2 className="font-display text-5xl sm:text-6xl leading-[0.9] text-[#091529] uppercase">
                 BUILD YOUR <span className="text-[#1246B5]">ELITE PASS</span>
               </h2>
               <p className="text-sm sm:text-base text-[#43526B] font-medium mt-3 max-w-xl leading-relaxed">
-                Generate your personalized Student or Faculty pass in seconds, issue a verified
-                Pass ID, download the crisp PNG badge, print it, or share it with your squad.
+                Exclusively for ECS students (Roll No format <strong>XXECXX</strong>, e.g.{" "}
+                <strong>24EC40</strong>) and Admin-added Faculty. Each pass can only be generated
+                once — look it up anytime using your Pass ID.
               </p>
             </div>
 
-            {/* Pass Type Toggle */}
-            <div className="inline-flex p-1 rounded-full bg-[#F4F7FC] border-2 border-[#091529] shadow-[3px_3px_0_0_#091529]">
+            {/* Mode Switcher: Create Pass | View My Pass */}
+            <div className="inline-flex p-1 rounded-full bg-[#E4ECFA] border-2 border-[#091529] shadow-[3px_3px_0_0_#091529]">
               <button
                 type="button"
                 onClick={() => {
-                  setPassType("student");
-                  setActiveFacultyId(null);
-                  invalidateIssued();
+                  setMode("create");
+                  setLookupError("");
                 }}
                 className={`min-h-[40px] inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
-                  passType === "student"
-                    ? "bg-[#1246B5] text-white"
-                    : "text-[#091529] hover:bg-[#E4ECFA]"
+                  mode === "create" ? "bg-[#091529] text-[#F2A900]" : "text-[#091529] hover:bg-white/70"
                 }`}
               >
-                <FaUserGraduate className="w-3.5 h-3.5" /> Student Pass
+                <FaMagic className="w-3 h-3" /> Create Pass
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  setPassType("faculty");
-                  invalidateIssued();
+                  setMode("lookup");
+                  setFeedback(null);
                 }}
                 className={`min-h-[40px] inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
-                  passType === "faculty"
-                    ? "bg-[#091529] text-[#F2A900]"
-                    : "text-[#091529] hover:bg-[#E4ECFA]"
+                  mode === "lookup" ? "bg-[#1246B5] text-white" : "text-[#091529] hover:bg-white/70"
                 }`}
               >
-                <FaChalkboardTeacher className="w-3.5 h-3.5" /> Faculty Pass
+                <FaSearch className="w-3 h-3" /> View My Pass
               </button>
             </div>
 
-            {/* Faculty Quick-Pick Presets */}
-            {passType === "faculty" && visibleFaculty.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#43526B]">
-                  Quick-fill:
-                </span>
-                {visibleFaculty.slice(0, 6).map((f) => {
-                  const selected = activeFacultyId === f.id;
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => handleApplyFacultyPreset(f.id)}
-                      className={`px-3 py-1 rounded-full border-2 text-[11px] font-bold transition-colors cursor-pointer ${
-                        selected
-                          ? "bg-[#F2A900] text-[#091529] border-[#091529]"
-                          : "bg-[#E4ECFA] border-[#091529]/25 text-[#091529] hover:bg-[#F2A900]"
-                      }`}
-                    >
-                      {f.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            {mode === "lookup" ? (
+              <div className="space-y-4 bg-[#F4F7FC] border-2 border-[#091529] rounded-3xl p-5 sm:p-6 shadow-[5px_5px_0_0_#091529]">
+                <div>
+                  <h3 className="font-display text-2xl uppercase text-[#091529] leading-none">
+                    Find Your <span className="text-[#1246B5]">Saved Pass</span>
+                  </h3>
+                  <p className="text-xs font-medium text-[#43526B] mt-1">
+                    Enter your student Roll No / Pass ID (e.g. <strong>24EC40</strong>) or faculty Pass ID
+                    (e.g. <strong>FAC-1</strong>).
+                  </p>
+                </div>
 
-            {/* Form Inputs */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleIssuePass();
-              }}
-              className="grid grid-cols-1 sm:grid-cols-2 gap-3.5"
-            >
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
-                  Full Name *
-                </label>
-                <input
-                  type="text"
-                  maxLength={48}
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    setActiveFacultyId(null);
-                    invalidateIssued();
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleLookupPass();
                   }}
-                  placeholder={
-                    passType === "faculty"
-                      ? "e.g. Dr Geeta Tushar Desai"
-                      : "e.g. Nihal Mujawar"
-                  }
-                  className="w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-semibold text-[#091529] focus:outline-none focus:ring-2 focus:ring-[#1246B5]"
-                />
-              </div>
-
-              {passType === "student" ? (
-                <>
-                  <div>
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
-                      Year
-                    </label>
-                    <select
-                      value={studentYear}
-                      onChange={(e) => {
-                        setStudentYear(e.target.value);
-                        invalidateIssued();
-                      }}
-                      className="w-full px-3 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-bold text-[#091529]"
-                    >
-                      {STUDENT_YEARS.map((y) => (
-                        <option key={y} value={y}>
-                          {y} · ECS
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
-                      Track / Squad
-                    </label>
-                    <select
-                      value={studentTrack}
-                      onChange={(e) => {
-                        setStudentTrack(e.target.value);
-                        invalidateIssued();
-                      }}
-                      className="w-full px-3 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-bold text-[#091529]"
-                    >
-                      {STUDENT_TRACKS.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
-                      Roll No. / Tagline (optional)
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={40}
-                      value={studentRoll}
-                      onChange={(e) => {
-                        setStudentRoll(e.target.value);
-                        invalidateIssued();
-                      }}
-                      placeholder="e.g. 22ECS042"
-                      className="w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-medium text-[#091529]"
-                    />
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div>
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
-                      Designation
-                    </label>
-                    <select
-                      value={facultyDesignation}
-                      onChange={(e) => {
-                        setFacultyDesignation(e.target.value);
-                        invalidateIssued();
-                      }}
-                      className="w-full px-3 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-bold text-[#091529]"
-                    >
-                      {FACULTY_DESIGNATIONS.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
-                      Department
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={40}
-                      value={facultyDept}
-                      onChange={(e) => {
-                        setFacultyDept(e.target.value);
-                        invalidateIssued();
-                      }}
-                      placeholder="Dept. of ECS"
-                      className="w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-semibold text-[#091529]"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
-                      Specialization / Domain (optional)
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={60}
-                      value={facultySpec}
-                      onChange={(e) => {
-                        setFacultySpec(e.target.value);
-                        invalidateIssued();
-                      }}
-                      placeholder="e.g. Cyber security, Embedded Systems"
-                      className="w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-medium text-[#091529]"
-                    />
-                  </div>
-                </>
-              )}
-            </form>
-
-            {/* Theme Picker + Photo Upload */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#43526B]">
-                  Theme:
-                </span>
-                {(Object.keys(THEMES) as PassThemeKey[]).map((key) => {
-                  const t = THEMES[key];
-                  const active = theme === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => {
-                        setTheme(key);
-                        invalidateIssued();
-                      }}
-                      title={t.label}
-                      aria-label={`Select ${t.label} theme`}
-                      style={{ backgroundColor: t.bg }}
-                      className={`w-9 h-9 rounded-full border-2 cursor-pointer transition-transform ${
-                        active
-                          ? "border-[#091529] scale-110 ring-2 ring-[#F2A900]"
-                          : "border-[#091529]/40 hover:scale-105"
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => void handlePhotoPick(e.target.files?.[0] || null)}
-                />
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#E4ECFA] border-2 border-[#091529] text-xs font-extrabold text-[#091529] hover:bg-[#F2A900] cursor-pointer"
+                  className="flex flex-col sm:flex-row gap-2.5"
                 >
-                  <FaCamera className="w-3.5 h-3.5" />
-                  {photoDataUrl ? "Change Photo" : "Add Photo"}
-                </button>
-                {photoDataUrl && (
+                  <input
+                    type="text"
+                    value={lookupInput}
+                    onChange={(e) => {
+                      setLookupInput(e.target.value.toUpperCase());
+                      setLookupError("");
+                    }}
+                    placeholder="Enter Pass ID (e.g. 24EC40 or FAC-1)"
+                    className="flex-1 px-4 py-3 rounded-xl bg-white border-2 border-[#091529] font-mono text-sm font-black uppercase text-[#091529] focus:outline-none focus:ring-2 focus:ring-[#1246B5]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={lookupLoading}
+                    className="crav-sticker-sm min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-60"
+                  >
+                    <FaSearch className="w-3.5 h-3.5" />
+                    {lookupLoading ? "Searching..." : "View Pass"}
+                  </button>
+                </form>
+
+                {lookupError && (
+                  <p className="text-xs font-bold text-red-700 bg-red-50 border-2 border-red-400 rounded-xl px-3.5 py-2.5">
+                    {lookupError}
+                  </p>
+                )}
+
+                {foundPass && (
+                  <div className="space-y-3 pt-2">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-[#0E7C94] bg-[#E0F5F9] border-2 border-[#0E7C94] rounded-xl px-3.5 py-2.5">
+                      <FaCheckCircle className="w-4 h-4 shrink-0" />
+                      <span>
+                        Verified {foundPass.passType} pass found — issued{" "}
+                        {new Date(foundPass.createdAt).toLocaleDateString()}.
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadPng()}
+                        disabled={downloading}
+                        className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#091529] text-[#F2A900] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                      >
+                        <FaDownload className="w-3.5 h-3.5" />
+                        {downloading ? "Exporting..." : savedPng ? "Saved PNG!" : "Download PNG"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handlePrintBadge()}
+                        className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white text-[#091529] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                      >
+                        <FaPrint className="w-3.5 h-3.5" /> Print
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleShare()}
+                        className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                      >
+                        <FaShareAlt className="w-3.5 h-3.5" />
+                        {copiedShare ? "Copied!" : "Share"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* Pass Type Toggle */}
+                <div className="inline-flex p-1 rounded-full bg-[#F4F7FC] border-2 border-[#091529] shadow-[3px_3px_0_0_#091529]">
                   <button
                     type="button"
                     onClick={() => {
-                      setPhotoDataUrl("");
-                      if (fileRef.current) fileRef.current.value = "";
+                      setPassType("student");
+                      setActiveFacultyId(null);
+                      invalidateIssued();
                     }}
-                    className="text-xs font-bold text-[#43526B] hover:text-red-600 cursor-pointer"
+                    className={`min-h-[40px] inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
+                      passType === "student"
+                        ? "bg-[#1246B5] text-white"
+                        : "text-[#091529] hover:bg-[#E4ECFA]"
+                    }`}
                   >
-                    Remove
+                    <FaUserGraduate className="w-3.5 h-3.5" /> Student (XXECXX)
                   </button>
-                )}
-              </div>
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPassType("faculty");
+                      invalidateIssued();
+                    }}
+                    className={`min-h-[40px] inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
+                      passType === "faculty"
+                        ? "bg-[#091529] text-[#F2A900]"
+                        : "text-[#091529] hover:bg-[#E4ECFA]"
+                    }`}
+                  >
+                    <FaChalkboardTeacher className="w-3.5 h-3.5" /> Faculty (Verified)
+                  </button>
+                </div>
 
-            {/* Inline Status / Feedback Banner */}
-            <AnimatePresence>
-              {feedback && (
-                <motion.p
-                  initial={{ opacity: 0, y: -4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  className={`flex items-center gap-2 text-xs font-bold rounded-xl px-3.5 py-2.5 border-2 ${
-                    feedback.type === "ok"
-                      ? "text-[#0E7C94] bg-[#E0F5F9] border-[#0E7C94]"
-                      : "text-red-700 bg-red-50 border-red-400"
-                  }`}
+                {/* Form Inputs */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleRequestIssuePass();
+                  }}
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-3.5"
                 >
-                  {feedback.type === "ok" && <FaCheckCircle className="w-3.5 h-3.5 shrink-0" />}
-                  <span>{feedback.text}</span>
-                </motion.p>
-              )}
-            </AnimatePresence>
+                  {passType === "student" ? (
+                    <>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
+                          Full Name *
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={48}
+                          value={name}
+                          onChange={(e) => {
+                            setName(e.target.value);
+                            invalidateIssued();
+                          }}
+                          placeholder="e.g. Nihal Mujawar"
+                          className="w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-semibold text-[#091529] focus:outline-none focus:ring-2 focus:ring-[#1246B5]"
+                        />
+                      </div>
 
-            {/* Action Buttons */}
-            <div className="flex flex-wrap gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => void handleIssuePass()}
-                disabled={issuing || Boolean(issuedPassId)}
-                className={`crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:cursor-default ${
-                  issuedPassId
-                    ? "bg-[#0E7C94] text-white"
-                    : "bg-[#F2A900] text-[#091529] disabled:opacity-70"
-                }`}
-              >
-                {issuedPassId ? (
-                  <>
-                    <FaShieldAlt className="w-3.5 h-3.5" /> Verified: {issuedPassId}
-                  </>
-                ) : (
-                  <>
-                    <FaMagic className="w-3.5 h-3.5" />
-                    {issuing ? "Issuing..." : "Issue Official Pass"}
-                  </>
-                )}
-              </button>
+                      <div>
+                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
+                          ECS Roll No (XXECXX) *
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={6}
+                          value={studentRoll}
+                          onChange={(e) => {
+                            setStudentRoll(e.target.value.toUpperCase());
+                            invalidateIssued();
+                          }}
+                          placeholder="24EC40"
+                          className={`w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 font-mono text-sm font-black uppercase text-[#091529] focus:outline-none focus:ring-2 ${
+                            studentRoll.trim()
+                              ? isRollValid
+                                ? "border-[#0E7C94] focus:ring-[#0E7C94]"
+                                : "border-amber-500 focus:ring-amber-500"
+                              : "border-[#091529] focus:ring-[#1246B5]"
+                          }`}
+                        />
+                        {studentRoll.trim() && (
+                          <span
+                            className={`block text-[10px] font-bold mt-1 ${
+                              isRollValid ? "text-[#0E7C94]" : "text-amber-700"
+                            }`}
+                          >
+                            {isRollValid
+                              ? `Valid Roll No — Pass ID will be ${normalizedRoll}`
+                              : "Must match XXECXX (2 digits, EC, 2 digits)"}
+                          </span>
+                        )}
+                      </div>
 
-              <button
-                type="button"
-                onClick={() => void handleDownloadPng()}
-                disabled={downloading}
-                className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#091529] text-[#F2A900] text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-70"
-              >
-                {savedPng ? (
-                  <FaCheck className="w-3.5 h-3.5" />
-                ) : (
-                  <FaDownload className="w-3.5 h-3.5" />
-                )}
-                {downloading ? "Exporting..." : savedPng ? "Saved PNG!" : "Download PNG"}
-              </button>
+                      <div>
+                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
+                          Year
+                        </label>
+                        <select
+                          value={studentYear}
+                          onChange={(e) => {
+                            setStudentYear(e.target.value);
+                            invalidateIssued();
+                          }}
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-bold text-[#091529]"
+                        >
+                          {STUDENT_YEARS.map((y) => (
+                            <option key={y} value={y}>
+                              {y} · ECS
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
-              <button
-                type="button"
-                onClick={() => void handlePrintBadge()}
-                className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-4 py-3 rounded-full bg-white text-[#091529] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
-              >
-                <FaPrint className="w-3.5 h-3.5" /> Print
-              </button>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
+                          Track / Squad
+                        </label>
+                        <select
+                          value={studentTrack}
+                          onChange={(e) => {
+                            setStudentTrack(e.target.value);
+                            invalidateIssued();
+                          }}
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-bold text-[#091529]"
+                        >
+                          {STUDENT_TRACKS.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
+                          Select Admin-Verified Faculty Member *
+                        </label>
+                        <select
+                          value={activeFacultyId ? String(activeFacultyId) : ""}
+                          onChange={(e) => handleSelectFaculty(e.target.value)}
+                          className="w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-bold text-[#091529]"
+                        >
+                          <option value="">-- Choose your name from the verified list --</option>
+                          {visibleFaculty.map((f) => (
+                            <option key={f.id} value={String(f.id)}>
+                              {f.name} — {f.designation}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="text-[11px] font-medium text-[#43526B] mt-1">
+                          Only faculty members added by the Admin can generate a Faculty Pass. Missing?
+                          Ask the Club Admin to add you in the Faculty tab.
+                        </p>
+                      </div>
 
-              <button
-                type="button"
-                onClick={() => void handleShare()}
-                className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer"
-              >
-                {copiedShare ? (
-                  <FaCheck className="w-3.5 h-3.5" />
-                ) : (
-                  <FaShareAlt className="w-3.5 h-3.5" />
-                )}
-                {copiedShare ? "Copied!" : "Share"}
-              </button>
+                      {activeFacultyId && (
+                        <div className="sm:col-span-2 bg-[#E4ECFA] border-2 border-[#091529]/20 rounded-xl p-3 text-xs font-semibold text-[#091529] space-y-0.5">
+                          <p className="font-extrabold">{name}</p>
+                          <p className="text-[#43526B]">
+                            {facultyDesignation} · {facultyDept}
+                          </p>
+                          {facultySpec && <p className="text-[#1246B5]">Domain: {facultySpec}</p>}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </form>
 
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#E4ECFA] text-[#091529] text-xs font-extrabold uppercase tracking-wider"
-              >
-                <FaWhatsapp className="w-4 h-4 text-[#0E7C94]" />
-                WhatsApp
-              </a>
+                {/* Theme Picker + Photo Upload */}
+                <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#43526B]">
+                      Theme:
+                    </span>
+                    {(Object.keys(THEMES) as PassThemeKey[]).map((key) => {
+                      const t = THEMES[key];
+                      const active = theme === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => {
+                            setTheme(key);
+                            invalidateIssued();
+                          }}
+                          title={t.label}
+                          aria-label={`Select ${t.label} theme`}
+                          style={{ backgroundColor: t.bg }}
+                          className={`w-9 h-9 rounded-full border-2 cursor-pointer transition-transform ${
+                            active
+                              ? "border-[#091529] scale-110 ring-2 ring-[#F2A900]"
+                              : "border-[#091529]/40 hover:scale-105"
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
 
-              <button
-                type="button"
-                onClick={handleReset}
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-3 rounded-full border-2 border-[#091529]/25 text-xs font-bold text-[#43526B] hover:border-[#091529] cursor-pointer"
-              >
-                <FaRedo className="w-3 h-3" /> Reset
-              </button>
-            </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileRef.current?.click()}
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#E4ECFA] border-2 border-[#091529] text-xs font-extrabold text-[#091529] hover:bg-[#F2A900] cursor-pointer"
+                    >
+                      <FaCamera className="w-3.5 h-3.5" />
+                      {photoDataUrl ? "Change Photo" : "Add Photo"}
+                    </button>
+                    {photoDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPhotoDataUrl("");
+                          if (fileRef.current) fileRef.current.value = "";
+                        }}
+                        className="text-xs font-bold text-[#43526B] hover:text-red-600 cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Inline Status / Feedback Banner */}
+                <AnimatePresence>
+                  {feedback && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      className={`flex flex-wrap items-center justify-between gap-2 text-xs font-bold rounded-xl px-3.5 py-2.5 border-2 ${
+                        feedback.type === "ok"
+                          ? "text-[#0E7C94] bg-[#E0F5F9] border-[#0E7C94]"
+                          : "text-red-700 bg-red-50 border-red-400"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        {feedback.type === "ok" && <FaCheckCircle className="w-3.5 h-3.5 shrink-0" />}
+                        {feedback.text}
+                      </span>
+                      {existingPassConflict && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMode("lookup");
+                            void handleLookupPass(existingPassConflict);
+                          }}
+                          className="px-3 py-1 rounded-full bg-[#091529] text-[#F2A900] text-[10px] font-extrabold uppercase cursor-pointer"
+                        >
+                          View Existing Pass →
+                        </button>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* Action Buttons */}
+                <div className="flex flex-wrap gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleRequestIssuePass}
+                    disabled={issuing || Boolean(issuedPassId)}
+                    className={`crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:cursor-default ${
+                      issuedPassId
+                        ? "bg-[#0E7C94] text-white"
+                        : "bg-[#F2A900] text-[#091529] disabled:opacity-70"
+                    }`}
+                  >
+                    {issuedPassId ? (
+                      <>
+                        <FaShieldAlt className="w-3.5 h-3.5" /> Verified: {issuedPassId}
+                      </>
+                    ) : (
+                      <>
+                        <FaMagic className="w-3.5 h-3.5" />
+                        {issuing ? "Issuing..." : "Issue Official Pass"}
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadPng()}
+                    disabled={downloading}
+                    className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#091529] text-[#F2A900] text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-70"
+                  >
+                    {savedPng ? (
+                      <FaCheck className="w-3.5 h-3.5" />
+                    ) : (
+                      <FaDownload className="w-3.5 h-3.5" />
+                    )}
+                    {downloading ? "Exporting..." : savedPng ? "Saved PNG!" : "Download PNG"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handlePrintBadge()}
+                    className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-4 py-3 rounded-full bg-white text-[#091529] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                  >
+                    <FaPrint className="w-3.5 h-3.5" /> Print
+                  </button>
+
+                  <a
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="crav-sticker-sm min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#E4ECFA] text-[#091529] text-xs font-extrabold uppercase tracking-wider"
+                  >
+                    <FaWhatsapp className="w-4 h-4 text-[#0E7C94]" />
+                    WhatsApp
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-3 rounded-full border-2 border-[#091529]/25 text-xs font-bold text-[#43526B] hover:border-[#091529] cursor-pointer"
+                  >
+                    <FaRedo className="w-3 h-3" /> Reset
+                  </button>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Right Live Pass Card Preview */}
           <div className="lg:col-span-5 flex justify-center">
             <motion.div
-              key={`${passType}-${theme}`}
+              key={`${activeType}-${activeThemeKey}-${isViewingLookup ? foundPass?.passId : "create"}`}
               initial={{ opacity: 0.9, scale: 0.97, rotate: -1 }}
               animate={{ opacity: 1, scale: 1, rotate: -1 }}
               whileHover={{ rotate: 0, y: -4 }}
@@ -1047,7 +1347,6 @@ export default function BuildMyPass() {
               }}
               className="w-full max-w-[360px] rounded-[2rem] border-4 border-[#091529] shadow-[10px_10px_0px_0px_#091529] p-6 space-y-5 relative"
             >
-              {/* Punch hole */}
               <div className="w-16 h-3 rounded-full bg-[#091529] mx-auto -mt-2 mb-1 opacity-85" />
 
               <div className="flex items-center justify-between gap-2">
@@ -1058,20 +1357,19 @@ export default function BuildMyPass() {
                   }}
                   className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border-2 border-[#091529]"
                 >
-                  {passType === "faculty" ? "Faculty Pass" : "Student Pass"}
+                  {activeType === "faculty" ? "Faculty Pass" : "Student Pass"}
                 </span>
                 <span className="text-[10px] font-extrabold uppercase tracking-wider opacity-85">
                   @eliteclub_aiktc
                 </span>
               </div>
 
-              {/* Avatar & Name */}
               <div className="text-center space-y-3">
                 <div className="w-28 h-28 rounded-full border-4 border-[#091529] bg-white mx-auto overflow-hidden flex items-center justify-center shadow-[4px_4px_0_0_#091529]">
-                  {photoDataUrl ? (
+                  {activePhoto ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={photoDataUrl}
+                      src={activePhoto}
                       alt={displayName}
                       className="w-full h-full object-cover object-top"
                     />
@@ -1091,20 +1389,18 @@ export default function BuildMyPass() {
                 </div>
               </div>
 
-              {/* Metadata Box */}
               <div className="rounded-2xl bg-black/15 border border-current/20 p-3.5 text-center space-y-1">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider opacity-75 block">
-                  {passType === "faculty" ? "Department" : "Track / Squad"}
+                  {activeType === "faculty" ? "Department" : "Track / Squad"}
                 </span>
                 <p className="text-sm font-black">{group}</p>
                 {detail && (
                   <p className="text-[11px] font-semibold opacity-90 pt-0.5 truncate">
-                    {passType === "faculty" ? detail : `ID: ${detail}`}
+                    {activeType === "faculty" ? detail : `Roll No: ${detail}`}
                   </p>
                 )}
               </div>
 
-              {/* Bottom QR Strip with one-click Copy Pass ID */}
               <div className="bg-white text-[#091529] border-2 border-[#091529] rounded-2xl p-3 flex items-center gap-3">
                 <div className="grid grid-cols-9 gap-[1px] shrink-0 bg-white p-0.5">
                   {matrix.flatMap((row, r) =>
@@ -1118,7 +1414,7 @@ export default function BuildMyPass() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <span className="text-[9px] font-extrabold uppercase tracking-wider text-[#43526B] block">
-                    {issuedPassId ? "Verified Pass ID" : "Preview Pass ID"}
+                    {isVerified ? "Verified Pass ID" : "Preview Pass ID"}
                   </span>
                   <div className="flex items-center justify-between gap-1">
                     <span className="font-mono text-sm font-black text-[#1246B5] truncate">

@@ -4614,8 +4614,11 @@ function moveInVisibleList<T extends { id: number }>(
 
                 {/* Live Preview */}
                 <div className="rounded-2xl overflow-hidden border-2 border-[#091529]">
-                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#43526B] bg-[#F4F7FC] px-3 py-1 border-b border-[#091529]/15">
-                    Live preview
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#43526B] bg-[#F4F7FC] px-3 py-1 border-b border-[#091529]/15 flex items-center justify-between">
+                    <span>Live preview</span>
+                    {bannerDraft.pinned && (
+                      <span className="text-red-600 font-black">Pinned (No close ×)</span>
+                    )}
                   </p>
                   <div
                     className={`px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-center gap-2 ${
@@ -4623,6 +4626,22 @@ function moveInVisibleList<T extends { id: number }>(
                     }`}
                   >
                     <BannerPreviewIcon className="w-3.5 h-3.5 shrink-0" />
+                    {bannerDraft.badge && (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border border-[#091529] shrink-0 ${
+                          bannerDraft.badge === "URGENT"
+                            ? "bg-red-600 text-white"
+                            : bannerDraft.badge === "FACULTY"
+                            ? "bg-[#091529] text-[#F2A900]"
+                            : "bg-white text-[#091529]"
+                        }`}
+                      >
+                        {bannerDraft.badge === "URGENT" && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                        )}
+                        {bannerDraft.badge}
+                      </span>
+                    )}
                     <span>{bannerDraft.text || "Your announcement text appears here"}</span>
                     {bannerDraft.link && (
                       <span className="underline">
@@ -4634,33 +4653,70 @@ function moveInVisibleList<T extends { id: number }>(
                 </div>
 
                 {/* Quick Presets */}
-                <div>
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#43526B] mb-1.5">
-                    Quick presets
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {BANNER_PRESETS.map((preset) => (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => {
-                          setBannerDraft({
-                            ...bannerDraft,
-                            enabled: true,
-                            text: preset.text,
-                            linkLabel: preset.linkLabel,
-                            link: preset.link,
-                            theme: preset.theme,
-                            icon: preset.icon,
-                          });
-                          markDirty("banner");
-                        }}
-                        className="px-3 py-1 rounded-full bg-[#F4F7FC] border border-[#091529]/25 text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer"
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#43526B] mb-1.5">
+                      Quick presets
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {BANNER_PRESETS.map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => {
+                            setBannerDraft({
+                              ...bannerDraft,
+                              enabled: true,
+                              text: preset.text,
+                              linkLabel: preset.linkLabel,
+                              link: preset.link,
+                              theme: preset.theme,
+                              icon: preset.icon,
+                              badge:
+                                preset.label === "Deadline Tonight"
+                                  ? "URGENT"
+                                  : preset.label === "Results Out"
+                                  ? "RESULT"
+                                  : preset.label === "Event Today"
+                                  ? "EVENT"
+                                  : "NEW",
+                            });
+                            markDirty("banner");
+                          }}
+                          className="px-3 py-1 rounded-full bg-[#F4F7FC] border border-[#091529]/25 text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const origin = typeof window !== "undefined" ? window.location.origin : "";
+                      const fullLink = bannerDraft.link
+                        ? /^https?:\/\//i.test(bannerDraft.link)
+                          ? bannerDraft.link
+                          : `${origin}${bannerDraft.link}`
+                        : "";
+                      const wa = [
+                        bannerDraft.badge ? `[${bannerDraft.badge}]` : "📢",
+                        `*The Elite Club — AIKTC ECS*`,
+                        "",
+                        bannerDraft.text || "Important club announcement!",
+                        bannerDraft.audience && bannerDraft.audience !== "all"
+                          ? `Audience: ${bannerDraft.audience.toUpperCase()}`
+                          : "",
+                        fullLink ? `Link: ${fullLink}` : "",
+                      ]
+                        .filter(Boolean)
+                        .join("\n");
+                      void copyText(wa, "WhatsApp broadcast copied!");
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#E0F5F9] border-2 border-[#0E7C94] text-[#0E7C94] text-xs font-extrabold cursor-pointer"
+                  >
+                    <FaWhatsapp className="w-3.5 h-3.5" /> Copy WhatsApp Notice
+                  </button>
                 </div>
 
                 <div className="flex flex-wrap gap-6">
@@ -4678,13 +4734,39 @@ function moveInVisibleList<T extends { id: number }>(
                   <label className="flex items-center gap-2 text-sm font-bold text-[#091529] cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={bannerDraft.dismissible !== false}
+                      disabled={Boolean(bannerDraft.pinned)}
+                      checked={!bannerDraft.pinned && bannerDraft.dismissible !== false}
                       onChange={(e) => {
                         setBannerDraft({ ...bannerDraft, dismissible: e.target.checked });
                         markDirty("banner");
                       }}
                     />
                     Allow visitors to close (×)
+                  </label>
+                  <label
+                    className={`flex items-center gap-2 text-sm font-bold ${
+                      effectiveIsOwner ? "text-[#091529] cursor-pointer" : "text-[#43526B] opacity-70 cursor-not-allowed"
+                    }`}
+                    title={
+                      effectiveIsOwner
+                        ? "Owner right: keep banner locked open for all visitors"
+                        : "Only the Owner (Admin) can pin critical notices"
+                    }
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!effectiveIsOwner}
+                      checked={Boolean(bannerDraft.pinned)}
+                      onChange={(e) => {
+                        setBannerDraft({
+                          ...bannerDraft,
+                          pinned: e.target.checked,
+                          dismissible: e.target.checked ? false : bannerDraft.dismissible,
+                        });
+                        markDirty("banner");
+                      }}
+                    />
+                    Pin critical notice (Owner only)
                   </label>
                 </div>
 
@@ -4711,7 +4793,7 @@ function moveInVisibleList<T extends { id: number }>(
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div>
                     <label className="block text-xs font-bold mb-1">Button label</label>
                     <input
@@ -4738,7 +4820,21 @@ function moveInVisibleList<T extends { id: number }>(
                   </div>
                   <div>
                     <label className="block text-xs font-bold mb-1">
-                      Auto-expire date (end of day)
+                      Schedule start date
+                    </label>
+                    <input
+                      type="date"
+                      value={bannerDraft.startsAt || ""}
+                      onChange={(e) => {
+                        setBannerDraft({ ...bannerDraft, startsAt: e.target.value });
+                        markDirty("banner");
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Auto-expire date
                     </label>
                     <input
                       type="date"
@@ -4752,10 +4848,55 @@ function moveInVisibleList<T extends { id: number }>(
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-xs font-bold mb-1.5">Color theme</label>
-                    <div className="flex flex-wrap gap-2">
+                    <label className="block text-xs font-bold mb-1.5">Priority Badge</label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(["NEW", "URGENT", "EVENT", "FACULTY", "RESULT"] as const).map((b) => (
+                        <button
+                          key={b}
+                          type="button"
+                          onClick={() => {
+                            setBannerDraft({
+                              ...bannerDraft,
+                              badge: bannerDraft.badge === b ? undefined : b,
+                            });
+                            markDirty("banner");
+                          }}
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-black border-2 cursor-pointer ${
+                            bannerDraft.badge === b
+                              ? b === "URGENT"
+                                ? "bg-red-600 text-white border-[#091529]"
+                                : "bg-[#091529] text-[#F2A900] border-[#091529]"
+                              : "bg-[#F4F7FC] text-[#091529] border-[#091529]/20"
+                          }`}
+                        >
+                          {b}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold mb-1.5">Target Audience</label>
+                    <select
+                      value={bannerDraft.audience || "all"}
+                      onChange={(e) => {
+                        setBannerDraft({
+                          ...bannerDraft,
+                          audience: e.target.value as NonNullable<AnnouncementBanner["audience"]>,
+                        });
+                        markDirty("banner");
+                      }}
+                      className="w-full px-3 py-1.5 rounded-xl border-2 border-[#091529]/25 text-xs font-bold bg-white"
+                    >
+                      <option value="all">Everyone (Students + Faculty)</option>
+                      <option value="students">ECS Students Only</option>
+                      <option value="faculty">Faculty Members Only</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold mb-1.5">Color theme &amp; Icon</label>
+                    <div className="flex flex-wrap gap-1.5">
                       {(["amber", "blue", "teal", "dark"] as AnnouncementBanner["theme"][]).map(
                         (t) => (
                           <button
@@ -4764,7 +4905,7 @@ function moveInVisibleList<T extends { id: number }>(
                               setBannerDraft({ ...bannerDraft, theme: t });
                               markDirty("banner");
                             }}
-                            className={`px-4 py-1.5 rounded-xl text-xs font-extrabold capitalize border-2 cursor-pointer ${
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold capitalize border-2 cursor-pointer ${
                               bannerDraft.theme === t
                                 ? "border-[#091529] scale-105"
                                 : "border-transparent opacity-80"
@@ -4774,11 +4915,6 @@ function moveInVisibleList<T extends { id: number }>(
                           </button>
                         )
                       )}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold mb-1.5">Icon</label>
-                    <div className="flex flex-wrap gap-2">
                       {(
                         [
                           "bullhorn",
@@ -4796,19 +4932,74 @@ function moveInVisibleList<T extends { id: number }>(
                               setBannerDraft({ ...bannerDraft, icon: ic });
                               markDirty("banner");
                             }}
-                            className={`p-2.5 rounded-xl border-2 cursor-pointer ${
+                            className={`p-1.5 rounded-lg border-2 cursor-pointer ${
                               (bannerDraft.icon || "bullhorn") === ic
                                 ? "bg-[#1246B5] text-white border-[#091529]"
                                 : "bg-[#F4F7FC] border-[#091529]/20"
                             }`}
                           >
-                            <Ic className="w-3.5 h-3.5" />
+                            <Ic className="w-3 h-3" />
                           </button>
                         );
                       })}
                     </div>
                   </div>
                 </div>
+
+                {/* Broadcast History Log */}
+                {Array.isArray(site.announcement.history) && site.announcement.history.length > 0 && (
+                  <div className="pt-4 border-t-2 border-[#091529]/10 space-y-2">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#43526B]">
+                      Broadcast History ({site.announcement.history.length})
+                    </p>
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                      {site.announcement.history.map((h) => (
+                        <div
+                          key={h.id}
+                          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F4F7FC] border border-[#091529]/15 text-xs"
+                        >
+                          <div className="min-w-0 flex-1 flex items-center gap-2">
+                            {h.badge && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#091529] text-[#F2A900] text-[9px] font-black shrink-0">
+                                {h.badge}
+                              </span>
+                            )}
+                            <span className="font-semibold text-[#091529] truncate">{h.text}</span>
+                            <span className="text-[10px] text-[#43526B] shrink-0">
+                              {new Date(h.publishedAt).toLocaleDateString()}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBannerDraft({
+                                  ...bannerDraft,
+                                  text: h.text,
+                                  badge: h.badge,
+                                  link: h.link || bannerDraft.link,
+                                  linkLabel: h.linkLabel || bannerDraft.linkLabel,
+                                  theme: h.theme || bannerDraft.theme,
+                                });
+                                markDirty("banner");
+                              }}
+                              className="px-2 py-1 rounded-lg bg-white border border-[#091529]/20 text-[10px] font-bold hover:bg-[#E4ECFA] cursor-pointer"
+                            >
+                              Reload
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void copyText(h.text, "Copied past announcement!")}
+                              className="px-2 py-1 rounded-lg bg-white border border-[#091529]/20 text-[10px] font-bold hover:bg-[#E4ECFA] cursor-pointer"
+                            >
+                              Copy
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">

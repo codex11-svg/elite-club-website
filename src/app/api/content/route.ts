@@ -378,10 +378,54 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let payload =
-      section === "announcement" && body.data && typeof body.data === "object"
-        ? { ...(body.data as Record<string, unknown>), updatedAt: new Date().toISOString() }
-        : body.data;
+    let payload = body.data;
+    if (section === "announcement" && body.data && typeof body.data === "object") {
+      const incomingBanner = body.data as Record<string, unknown>;
+      const prevBanner =
+        current.announcement && typeof current.announcement === "object"
+          ? current.announcement
+          : undefined;
+      const nowIso = new Date().toISOString();
+
+      // Admin right: only Owner can lock a pinned non-dismissible announcement
+      const pinned = session.isOwner
+        ? Boolean(incomingBanner.pinned)
+        : Boolean(prevBanner?.pinned && incomingBanner.pinned);
+      const textStr = typeof incomingBanner.text === "string" ? incomingBanner.text.trim() : "";
+      const prevHistory = Array.isArray(prevBanner?.history) ? prevBanner.history : [];
+      const shouldLogHistory =
+        Boolean(incomingBanner.enabled) &&
+        textStr.length > 0 &&
+        (prevHistory[0]?.text !== textStr || prevHistory[0]?.badge !== incomingBanner.badge);
+      const nextHistory = shouldLogHistory
+        ? [
+            {
+              id: `ann-${Date.now()}`,
+              text: textStr,
+              badge: incomingBanner.badge as
+                | "NEW"
+                | "URGENT"
+                | "EVENT"
+                | "FACULTY"
+                | "RESULT"
+                | undefined,
+              link: typeof incomingBanner.link === "string" ? incomingBanner.link : "",
+              linkLabel: typeof incomingBanner.linkLabel === "string" ? incomingBanner.linkLabel : "",
+              theme: incomingBanner.theme as "blue" | "amber" | "teal" | "dark" | undefined,
+              publishedAt: nowIso,
+            },
+            ...prevHistory,
+          ].slice(0, 12)
+        : prevHistory;
+
+      payload = {
+        ...incomingBanner,
+        pinned,
+        dismissible: pinned ? false : incomingBanner.dismissible !== false,
+        updatedAt: nowIso,
+        history: nextHistory,
+      };
+    }
 
     // Update lastActiveAt for sub-admin
     let nextUsers = current.adminUsers;

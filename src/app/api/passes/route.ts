@@ -7,11 +7,35 @@ import {
   readContentForAuth,
 } from "@/lib/serverAuth";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
+import type { FacultyMember } from "@/types";
 
 export const dynamic = "force-dynamic";
 
 const PASSES_PATH = "meta/passes-log.json";
 const MAX_PASSES = 2000;
+const ROLL_NO_REGEX = /^\d{2}EC\d{2}$/i;
+const MAX_PHOTO_DATA_URL_LEN = 220_000; // ~165 KB binary image
+
+const FALLBACK_FACULTY: Array<Pick<FacultyMember, "id" | "name" | "designation" | "department" | "specialization" | "image" | "isVisible">> = [
+  {
+    id: 1,
+    name: "Dr Geeta Tushar Desai",
+    designation: "Head of Department & Faculty Mentor",
+    department: "Electronics & Computer Science Engineering, AIKTC",
+    specialization: "Image Processing, Machine learning and remote sensing",
+    image: "/faculty/dr-geeta-desai.jpg",
+    isVisible: true,
+  },
+  {
+    id: 2,
+    name: "Muhammed Ismaeel Ab Saeed Shaikh",
+    designation: "Faculty Coordinator",
+    department: "Electronics & Computer Science Engineering, AIKTC",
+    specialization: "Cyber security, Networking, Electronic Devices, Linux, Embedded System.",
+    image: "/faculty/prof-ismaeel-shaikh.jpg",
+    isVisible: true,
+  },
+];
 
 export interface IssuedPassRecord {
   id: string;
@@ -23,6 +47,8 @@ export interface IssuedPassRecord {
   detail: string; // Roll No. (student) or Specialization (faculty)
   theme: "blue" | "amber" | "teal" | "navy";
   edition: string;
+  photoDataUrl?: string;
+  facultyId?: number;
   createdAt: string;
 }
 
@@ -54,11 +80,17 @@ async function writePasses(records: IssuedPassRecord[]): Promise<void> {
   });
 }
 
-function generatePassId(passType: "student" | "faculty"): string {
-  const year = new Date().getFullYear();
-  const prefix = passType === "faculty" ? "FAC" : "STD";
-  const code = crypto.randomBytes(2).toString("hex").toUpperCase();
-  return `ELT-${year}-${prefix}-${code}`;
+function sanitizePhoto(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("/") || trimmed.startsWith("https://")) {
+    return trimmed.slice(0, 1000);
+  }
+  if (trimmed.startsWith("data:image/") && trimmed.length <= MAX_PHOTO_DATA_URL_LEN) {
+    return trimmed;
+  }
+  return undefined;
 }
 
 function csvSafeCell(val: unknown): string {
@@ -87,12 +119,9 @@ export async function POST(req: NextRequest) {
       detail?: string;
       theme?: string;
       edition?: string;
+      photoDataUrl?: string;
+      facultyId?: number;
     };
-
-    const name = String(body.name || "").trim().slice(0, 60);
-    if (!name) {
-      return NextResponse.json({ error: "Name is required to issue a pass." }, { status: 400 });
-    }
 
     const passType: "student" | "faculty" = body.passType === "faculty" ? "faculty" : "student";
     const allowedThemes = new Set(["blue", "amber", "teal", "navy"]);
@@ -100,23 +129,140 @@ export async function POST(req: NextRequest) {
       ? (body.theme as IssuedPassRecord["theme"])
       : "blue";
 
+    const existing = await readPasses();
+    const photoDataUrl = sanitizePhoto(body.photoDataUrl);
+
+    if (passType === "student") {
+      const name = String(body.name || "").trim().slice(0, 60);
+      if (!name) {
+        return NextResponse.json({ error: "Full name is required to issue a pass." }, { status: 400 });
+      }
+
+      const rawRoll = String(body.detail || "").trim().toUpperCase();
+      if (!ROLL_NO_REGEX.test(rawRoll)) {
+        return NextResponse.json(
+          {
+            error:
+              "Only ECS students with a valid Roll No (format: XXECXX, e.g. 24EC40) can build a pass.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const duplicate = existing.find(
+        (r) =>
+          r.passType === "student" &&
+          (r.passId.toUpperCase() === rawRoll || r.detail.trim().toUpperCase() === rawRoll)
+      );
+      if (duplicate) {
+        return NextResponse.json(
+          {
+            error: `A pass has already been generated for Roll No ${rawRoll} (Pass ID: ${duplicate.passId}). Passes cannot be generated again.`,
+            existingPassId: duplicate.passId,
+          },
+          { status: 409 }
+        );
+      }
+
+      const record: IssuedPassRecord = {
+        id: `pass-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+        passId: rawRoll,
+        passType: "student",
+        name,
+        subtitle: String(body.subtitle || "ECS").trim().slice(0, 60),
+        group: String(body.group || "Core Member").trim().slice(0, 60),
+        detail: rawRoll,
+        theme,
+        edition: String(body.edition || `${new Date().getFullYear()} Official Pass`)
+          .trim()
+          .slice(0, 50),
+        ...(photoDataUrl ? { photoDataUrl } : {}),
+        createdAt: new Date().toISOString(),
+      };
+
+      if (hasBlobConfig()) {
+        await writePasses([record, ...existing].slice(0, MAX_PASSES));
+      }
+
+      return NextResponse.json({
+        ok: true,
+        pass: record,
+        savedToCloud: hasBlobConfig(),
+      });
+    }
+
+    // Faculty pass: MUST match an admin-added faculty member
+    const content = await readContentForAuth();
+    const facultyList =
+      Array.isArray(content.faculty) && content.faculty.length > 0
+        ? content.faculty
+        : FALLBACK_FACULTY;
+    const requestedName = String(body.name || "").trim().toLowerCase();
+    const requestedId = Number(body.facultyId);
+
+    const matchedFaculty = facultyList.find(
+      (f) =>
+        (Number.isFinite(requestedId) && requestedId > 0 && f.id === requestedId) ||
+        (requestedName && f.name.trim().toLowerCase() === requestedName)
+    );
+
+    if (!matchedFaculty) {
+      return NextResponse.json(
+        {
+          error:
+            "Only faculty members added by the Admin can build a Faculty Pass. Please select your name from the verified list.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const facultyPassId = `FAC-${String(matchedFaculty.id).slice(-6).toUpperCase()}`;
+    const duplicateFaculty = existing.find(
+      (r) =>
+        r.passType === "faculty" &&
+        (r.passId.toUpperCase() === facultyPassId ||
+          r.facultyId === matchedFaculty.id ||
+          r.name.trim().toLowerCase() === matchedFaculty.name.trim().toLowerCase())
+    );
+    if (duplicateFaculty) {
+      return NextResponse.json(
+        {
+          error: `A pass has already been generated for ${matchedFaculty.name} (Pass ID: ${duplicateFaculty.passId}). Passes cannot be generated again.`,
+          existingPassId: duplicateFaculty.passId,
+        },
+        { status: 409 }
+      );
+    }
+
     const record: IssuedPassRecord = {
       id: `pass-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
-      passId: generatePassId(passType),
-      passType,
-      name,
-      subtitle: String(body.subtitle || "").trim().slice(0, 60),
-      group: String(body.group || "").trim().slice(0, 60),
-      detail: String(body.detail || "").trim().slice(0, 80),
+      passId: facultyPassId,
+      passType: "faculty",
+      name: matchedFaculty.name,
+      subtitle:
+        String(body.subtitle || matchedFaculty.designation || "Faculty Mentor")
+          .trim()
+          .slice(0, 60),
+      group:
+        String(body.group || matchedFaculty.department || "Dept. of ECS")
+          .trim()
+          .slice(0, 60),
+      detail: String(body.detail || matchedFaculty.specialization || "")
+        .trim()
+        .slice(0, 80),
       theme,
-      edition: String(body.edition || "2026-27 Official Pass").trim().slice(0, 50),
+      edition: String(body.edition || `${new Date().getFullYear()} Official Pass`)
+        .trim()
+        .slice(0, 50),
+      facultyId: matchedFaculty.id,
+      ...(photoDataUrl || sanitizePhoto(matchedFaculty.image)
+        ? { photoDataUrl: photoDataUrl || sanitizePhoto(matchedFaculty.image) }
+        : {}),
       createdAt: new Date().toISOString(),
     };
 
     if (hasBlobConfig()) {
-      const existing = await readPasses();
-      const next = [record, ...existing].slice(0, MAX_PASSES);
-      await writePasses(next);
+      await writePasses([record, ...existing].slice(0, MAX_PASSES));
     }
 
     return NextResponse.json({
@@ -133,6 +279,40 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
+  // Public Pass ID lookup (both students & faculty can view their saved pass)
+  const lookupParam = req.nextUrl.searchParams.get("passId")?.trim();
+  if (lookupParam) {
+    const ip = getClientIp(req.headers);
+    const rl = checkRateLimit(`passes:lookup:${ip}`, 40, 60_000);
+    if (!rl.ok) {
+      return NextResponse.json(
+        { error: "Too many lookup requests. Please wait a moment." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
+    const query = lookupParam.toUpperCase();
+    const records = await readPasses();
+    const found = records.find(
+      (r) =>
+        r.passId.toUpperCase() === query ||
+        (r.passType === "student" && r.detail.trim().toUpperCase() === query)
+    );
+
+    if (!found) {
+      return NextResponse.json(
+        { error: `No issued pass found for "${query}". Double-check your Pass ID or Roll No.` },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json(
+      { ok: true, pass: found },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  // Admin-only full list / CSV export
   const current = await readContentForAuth();
   const auth = authorizeAdminRequest(req, current);
   if (!auth.ok) {

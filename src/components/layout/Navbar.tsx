@@ -92,13 +92,23 @@ export default function Navbar() {
   }, []);
 
   const expiresAtMs = parseEndOfDay(announcement?.expiresAt);
+  const startsAtMs = (() => {
+    const raw = announcement?.startsAt?.trim();
+    if (!raw) return null;
+    const normalized = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00` : raw;
+    const ms = new Date(normalized).getTime();
+    return Number.isNaN(ms) ? null : ms;
+  })();
   const isExpired = expiresAtMs !== null && nowMs !== null && expiresAtMs < nowMs;
+  const isScheduledFuture = startsAtMs !== null && nowMs !== null && startsAtMs > nowMs;
 
+  const isPinned = Boolean(announcement?.pinned);
   const showBanner =
     Boolean(announcement?.enabled) &&
     Boolean(announcement?.text?.trim()) &&
     !isExpired &&
-    dismissedKey !== bannerKey &&
+    !isScheduledFuture &&
+    (isPinned || dismissedKey !== bannerKey) &&
     pathname !== "/admin";
 
   const showMaintenance = Boolean(maintenance?.enabled) && pathname !== "/admin";
@@ -124,7 +134,8 @@ export default function Navbar() {
 
   const bannerThemeClass = BANNER_STYLES[announcement?.theme || "amber"];
   const BannerIcon = BANNER_ICONS[announcement?.icon || "bullhorn"] || FaBullhorn;
-  const canDismiss = announcement?.dismissible !== false;
+  const canDismiss = !isPinned && announcement?.dismissible !== false;
+  const badgeLabel = announcement?.badge;
 
   const handleDismissBanner = () => {
     setDismissedKey(bannerKey);
@@ -170,6 +181,22 @@ export default function Navbar() {
                   }`}
                 >
                   <BannerIcon className="w-3.5 h-3.5 shrink-0" />
+                  {badgeLabel && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border border-[#091529] shrink-0 ${
+                        badgeLabel === "URGENT"
+                          ? "bg-red-600 text-white"
+                          : badgeLabel === "FACULTY"
+                          ? "bg-[#091529] text-[#F2A900]"
+                          : "bg-white text-[#091529]"
+                      }`}
+                    >
+                      {badgeLabel === "URGENT" && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                      )}
+                      {badgeLabel}
+                    </span>
+                  )}
                   <span className="text-center leading-snug">{announcement.text}</span>
                   {announcement.link?.trim() && (
                     <a
