@@ -7,6 +7,7 @@ import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import ScrollToTop from "@/components/ui/ScrollToTop";
 import ScrollProgress from "@/components/ui/ScrollProgress";
+import { SiteContentProvider } from "@/lib/SiteContentContext";
 
 const mouseMemoirs = Mouse_Memoirs({
   subsets: ["latin"],
@@ -51,11 +52,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${mouseMemoirs.variable} ${dmSans.variable}`}>
       <body className="bg-[#F4F7FC] text-[#091529] antialiased min-h-screen overflow-x-hidden">
-        <ScrollProgress />
-        <Navbar />
-        <main>{children}</main>
-        <Footer />
-        <ScrollToTop />
+        <SiteContentProvider>
+          <ScrollProgress />
+          <Navbar />
+          <main>{children}</main>
+          <Footer />
+          <ScrollToTop />
+        </SiteContentProvider>
         <Analytics />
       </body>
     </html>

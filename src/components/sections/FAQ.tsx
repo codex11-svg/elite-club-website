@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { FaPlus, FaMinus } from "react-icons/fa";
-import { faqs } from "@/lib/data";
+import { useSiteContent } from "@/lib/SiteContentContext";
 
 export default function FAQ() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const { faqs } = useSiteContent();
 
   return (
     <section className="py-20 bg-[#F4F7FC] crav-grain border-b-4 border-[#091529]">

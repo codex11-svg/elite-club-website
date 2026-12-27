@@ -4,8 +4,7 @@ import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { FaFilter, FaSearch } from "react-icons/fa";
 import EventCard from "@/components/cards/EventCard";
-import { useLiveEvents } from "@/lib/useLiveEvents";
-import { useMediaAssignments } from "@/lib/useMediaAssignments";
+import { useSiteContent } from "@/lib/SiteContentContext";
 
 const eventTypes = ["All", "Hackathon", "Workshop", "Bootcamp", "Seminar", "Competition"];
 
@@ -13,22 +12,16 @@ export default function EventsPage() {
   const [selectedType, setSelectedType] = useState("All");
   const [showPast, setShowPast] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const allEvents = useLiveEvents();
-  const assignments = useMediaAssignments();
+  const { events } = useSiteContent();
 
-  const filteredEvents = allEvents
-    .filter((event) => {
-      const typeMatch = selectedType === "All" || event.type === selectedType;
-      const pastMatch = showPast ? event.isPast : !event.isPast;
-      const searchMatch =
-        event.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        event.description.toLowerCase().includes(searchQuery.toLowerCase());
-      return typeMatch && pastMatch && searchMatch;
-    })
-    .map((event) => ({
-      ...event,
-      image: assignments.events[String(event.id)] || event.image,
-    }));
+  const filteredEvents = events.filter((event) => {
+    const typeMatch = selectedType === "All" || event.type === selectedType;
+    const pastMatch = showPast ? event.isPast : !event.isPast;
+    const searchMatch =
+      event.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      event.description.toLowerCase().includes(searchQuery.toLowerCase());
+    return typeMatch && pastMatch && searchMatch;
+  });
 
   return (
     <div className="pt-28 pb-20 bg-[#F4F7FC] crav-grain min-h-screen">

@@ -1,8 +1,9 @@
 "use client";
 
-import { techStack } from "@/lib/data";
+import { useSiteContent } from "@/lib/SiteContentContext";
 
 export default function TechStack() {
+  const { techStack } = useSiteContent();
   const firstHalf = techStack.slice(0, Math.ceil(techStack.length / 2));
   const secondHalf = techStack.slice(Math.ceil(techStack.length / 2));
 

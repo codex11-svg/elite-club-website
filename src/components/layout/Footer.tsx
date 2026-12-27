@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
 import { FaInstagram, FaMapMarkerAlt, FaPhoneAlt, FaEnvelope, FaArrowRight, FaLock } from "react-icons/fa";
+import { useSiteContent } from "@/lib/SiteContentContext";
 
 const footerLinks = {
   Explore: [
@@ -21,6 +22,8 @@ const footerLinks = {
 };
 
 export default function Footer() {
+  const { siteInfo } = useSiteContent();
+
   return (
     <footer className="relative bg-[#091529] text-[#F4F7FC] border-t-4 border-[#1246B5] overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-10">
@@ -41,19 +44,17 @@ export default function Footer() {
               </span>
             </Link>
             <p className="text-[#F4F7FC]/75 text-sm leading-relaxed max-w-sm mb-6">
-              Department of Electronics &amp; Computer Science Engineering at Anjuman-I-Islam
-              Kalsekar Technical Campus (AIKTC), New Panvel. Building bold hardware &amp; software
-              since 2024.
+              {siteInfo.tagline}
             </p>
             <a
-              href="https://www.instagram.com/eliteclub_aiktc/"
+              href={siteInfo.instagramUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-[#13274A] border-2 border-[#F4F7FC]/20 text-[#F4F7FC] hover:bg-[#1246B5] hover:border-[#F2A900] transition-all hover:-translate-y-0.5 text-xs font-bold"
               aria-label="Instagram"
             >
               <FaInstagram className="w-4 h-4 text-[#F2A900]" />
-              @eliteclub_aiktc
+              {siteInfo.instagramHandle}
             </a>
           </div>
 
@@ -81,21 +82,21 @@ export default function Footer() {
             <h3 className="font-display text-2xl tracking-wide text-[#F2A900] mb-4">Campus</h3>
             <p className="flex items-start gap-2.5 text-xs text-[#F4F7FC]/75 leading-relaxed">
               <FaMapMarkerAlt className="w-3.5 h-3.5 text-[#2E6FF2] mt-0.5 shrink-0" />
-              Plot No. 2 &amp; 3, Sector - 16, Near Thana Naka, Khandagao, New Panvel, Navi Mumbai
+              {siteInfo.address}
             </p>
             <a
-              href="tel:+919137123439"
+              href={`tel:${siteInfo.phone.replace(/[^+\d]/g, "")}`}
               className="flex items-center gap-2.5 text-xs text-[#F4F7FC]/75 hover:text-[#F2A900] transition-colors"
             >
               <FaPhoneAlt className="w-3.5 h-3.5 text-[#2E6FF2] shrink-0" />
-              +91 91371 23439
+              {siteInfo.phone}
             </a>
             <a
-              href="mailto:aiktc.newpanvel@aiktc.ac.in"
+              href={`mailto:${siteInfo.email}`}
               className="flex items-center gap-2.5 text-xs text-[#F4F7FC]/75 hover:text-[#F2A900] transition-colors"
             >
               <FaEnvelope className="w-3.5 h-3.5 text-[#2E6FF2] shrink-0" />
-              aiktc.newpanvel@aiktc.ac.in
+              {siteInfo.email}
             </a>
           </div>
         </div>

@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion";
 import { FaMicrochip, FaBrain, FaCodeBranch, FaShieldAlt } from "react-icons/fa";
-import { features } from "@/lib/data";
+import { useSiteContent } from "@/lib/SiteContentContext";
 
 const icons = [FaMicrochip, FaBrain, FaCodeBranch, FaShieldAlt];
 
@@ -14,6 +14,8 @@ const layerStyles = [
 ];
 
 export default function Features() {
+  const { features } = useSiteContent();
+
   return (
     <section className="py-20 sm:py-24 bg-[#F4F7FC] border-b-2 border-[#091529] crav-grain">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -42,7 +44,7 @@ export default function Features() {
             const style = layerStyles[index % layerStyles.length];
             return (
               <motion.div
-                key={feature.title}
+                key={`${feature.title}-${index}`}
                 initial={{ opacity: 0, y: 28 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 whileHover={{ y: -8, rotate: index % 2 === 0 ? 1 : -1 }}

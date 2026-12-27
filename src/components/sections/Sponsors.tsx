@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion";
 import { FaExternalLinkAlt } from "react-icons/fa";
-import { sponsors } from "@/lib/data";
+import { useSiteContent } from "@/lib/SiteContentContext";
 
 const tierStyles: Record<string, string> = {
   "Placement Partner": "bg-[#091529] text-[#F2A900]",
@@ -11,6 +11,8 @@ const tierStyles: Record<string, string> = {
 };
 
 export default function Sponsors() {
+  const { sponsors } = useSiteContent();
+
   return (
     <section className="py-16 bg-[#E4ECFA] border-b-4 border-[#091529]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

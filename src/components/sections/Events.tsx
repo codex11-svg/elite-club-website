@@ -4,19 +4,11 @@ import { motion } from "framer-motion";
 import Link from "next/link";
 import { FaArrowRight } from "react-icons/fa";
 import EventCard from "@/components/cards/EventCard";
-import { useLiveEvents } from "@/lib/useLiveEvents";
-import { useMediaAssignments } from "@/lib/useMediaAssignments";
+import { useSiteContent } from "@/lib/SiteContentContext";
 
 export default function Events() {
-  const allEvents = useLiveEvents();
-  const assignments = useMediaAssignments();
-  const upcomingEvents = allEvents
-    .filter((e) => !e.isPast)
-    .slice(0, 3)
-    .map((e) => ({
-      ...e,
-      image: assignments.events[String(e.id)] || e.image,
-    }));
+  const { events } = useSiteContent();
+  const upcomingEvents = events.filter((e) => !e.isPast).slice(0, 3);
 
   return (
     <section className="py-20 sm:py-24 bg-[#E4ECFA] border-b-2 border-[#091529]">
