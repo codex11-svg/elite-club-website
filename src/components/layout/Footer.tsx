@@ -26,7 +26,7 @@ export default function Footer() {
   const { siteInfo } = useSiteContent();
   const pathname = usePathname();
 
-  if (pathname === "/admin") return null;
+  if (pathname === "/admin" || pathname === "/member-login") return null;
 
   return (
     <footer className="relative bg-[#091529] text-[#F4F7FC] border-t-4 border-[#1246B5] overflow-hidden">

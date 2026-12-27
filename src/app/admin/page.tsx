@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   FaThLarge,
   FaCalendarAlt,
@@ -59,9 +60,20 @@ import {
   FaBroom,
   FaUserShield,
   FaGlobe,
+  FaEye,
+  FaEyeSlash,
+  FaBolt,
 } from "react-icons/fa";
 import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
 import WorkspaceHub, { computeReadinessScore } from "./WorkspaceHub";
+const PowerSuite100 = dynamic(() => import("./PowerSuite100"), {
+  ssr: false,
+  loading: () => (
+    <div className="bg-white border-2 border-[#091529] rounded-3xl p-8 text-center text-sm font-bold text-[#43526B]">
+      Loading 100 Power Tools...
+    </div>
+  ),
+});
 import {
   useSiteContent,
   type FeatureItem,
@@ -80,6 +92,7 @@ import RolesManager from "./RolesManager";
 type SectionTab =
   | "overview"
   | "workspace"
+  | "tools100"
   | "events"
   | "team"
   | "media"
@@ -355,7 +368,12 @@ export default function AdminCMSPage() {
   const site = useSiteContent();
 
   const [adminKey, setAdminKey] = useState("");
+  const [authUser, setAuthUser] = useState("");
   const [keyInput, setKeyInput] = useState("");
+  const [memberNameInput, setMemberNameInput] = useState("");
+  const [loginMode, setLoginMode] = useState<"member" | "owner">("member");
+  const [showPwd, setShowPwd] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [tab, setTab] = useState<SectionTab>("overview");
   const [sidebarCompact, setSidebarCompact] = useState(false);
@@ -520,6 +538,8 @@ export default function AdminCMSPage() {
     const id = window.setTimeout(() => {
       try {
         const saved = sessionStorage.getItem("elite_admin_key");
+      const savedUser = sessionStorage.getItem("elite_admin_user") || "";
+      if (savedUser) setAuthUser(savedUser);
         if (saved) setAdminKey(saved);
       } catch {
         // ignore
@@ -737,7 +757,7 @@ export default function AdminCMSPage() {
     let cancelled = false;
     fetch("/api/content", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-admin-key": adminKey },
+      headers: { "Content-Type": "application/json", "x-admin-key": adminKey, ...(authUser ? { "x-admin-user": authUser } : {}) },
       body: JSON.stringify({ action: "authCheck" }),
     })
       .then(async (res) => {
@@ -777,7 +797,7 @@ export default function AdminCMSPage() {
     return () => {
       cancelled = true;
     };
-  }, [adminKey, pushToast]);
+  }, [adminKey, authUser, pushToast]);
 
   const discardTab = (targetTab: SectionTab) => {
     if (targetTab === "faqs") setFaqsDraft(site.faqs);
@@ -1137,23 +1157,66 @@ export default function AdminCMSPage() {
     }
   };
 
-  const handleSignIn = (e: React.FormEvent) => {
+  const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = keyInput.trim();
-    if (!trimmed) return;
-    try {
-      sessionStorage.setItem("elite_admin_key", trimmed);
-    } catch {
-      // ignore storage errors in private mode
+    const cleanKey = keyInput.trim();
+    const cleanName = loginMode === "member" ? memberNameInput.trim() : "";
+    if (!cleanKey) {
+      setAuthError("Please enter your password.");
+      return;
     }
-    setAdminKey(trimmed);
-    setKeyInput("");
+    if (loginMode === "member" && !cleanName) {
+      setAuthError("Please enter your assigned Member Name or Email.");
+      return;
+    }
+    setSigningIn(true);
     setAuthError(null);
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "x-admin-key": cleanKey,
+      };
+      if (cleanName) headers["x-admin-user"] = cleanName;
+      const res = await fetch("/api/content", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action: "authCheck" }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAuthError(json.error || "Incorrect login details.");
+        setSigningIn(false);
+        return;
+      }
+      try {
+        sessionStorage.setItem("elite_admin_key", cleanKey);
+        if (cleanName) {
+          sessionStorage.setItem("elite_admin_user", cleanName);
+          localStorage.setItem("elite_saved_member_name", cleanName);
+        } else {
+          sessionStorage.removeItem("elite_admin_user");
+        }
+      } catch {
+        // ignore storage errors in private mode
+      }
+      if (json.session) setAuthSession(json.session as AuthSessionInfo);
+      if (Array.isArray(json.adminUsers)) setRoleUsers(json.adminUsers as PublicAdminUser[]);
+      setAuthUser(cleanName);
+      setAdminKey(cleanKey);
+      setKeyInput("");
+      setAuthError(null);
+    } catch {
+      setAuthError("Network error while signing in. Please try again.");
+    } finally {
+      setSigningIn(false);
+    }
   };
 
   const handleSignOut = () => {
     sessionStorage.removeItem("elite_admin_key");
+    sessionStorage.removeItem("elite_admin_user");
     setAdminKey("");
+    setAuthUser("");
     setAuthSession(null);
     setRoleUsers([]);
     setPreviewAsUser(null);
@@ -1420,54 +1483,126 @@ export default function AdminCMSPage() {
   // --- SIGN-IN SCREEN ---
   if (!adminKey) {
     return (
-      <main className="min-h-screen bg-[#F4F7FC] crav-grain pt-16 pb-20 px-4">
-        <div className="max-w-sm mx-auto bg-white border-2 border-[#091529] rounded-3xl shadow-[6px_6px_0px_0px_#091529] p-8">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-11 h-11 rounded-2xl bg-[#1246B5] text-[#F2A900] border-2 border-[#091529] shadow-[3px_3px_0px_0px_#091529] flex items-center justify-center">
-              <FaLock className="w-4 h-4" />
+      <main className="min-h-screen w-full bg-[#F4F7FC] crav-grain flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-white border-2 border-[#091529] rounded-3xl shadow-[8px_8px_0px_0px_#091529] p-7 sm:p-8">
+          <div className="flex items-center gap-3 mb-5">
+            <div className="w-12 h-12 rounded-2xl bg-[#1246B5] text-[#F2A900] border-2 border-[#091529] shadow-[3px_3px_0px_0px_#091529] flex items-center justify-center shrink-0">
+              {loginMode === "member" ? <FaUserShield className="w-5 h-5" /> : <FaLock className="w-4 h-4" />}
             </div>
             <div>
               <h1 className="font-display text-3xl uppercase text-[#091529] leading-none tracking-wide">
-                Elite Club <span className="text-[#1246B5]">Admin</span>
+                Elite Club <span className="text-[#1246B5]">{loginMode === "member" ? "Member" : "Admin"}</span>
               </h1>
-              <p className="text-xs text-[#43526B] font-medium">Owner &amp; Assigned Technical Members — sign in with your password.</p>
+              <p className="text-xs text-[#43526B] font-medium mt-0.5">
+                {loginMode === "member"
+                  ? "Sign in with your assigned Member Name & Password."
+                  : "Owner master key login."}
+              </p>
             </div>
           </div>
 
+          {/* Segmented Mode Switcher */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 mb-5 rounded-2xl bg-[#E4ECFA] border-2 border-[#091529]">
+            <button
+              type="button"
+              onClick={() => {
+                setLoginMode("member");
+                setAuthError(null);
+              }}
+              className={`py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
+                loginMode === "member"
+                  ? "bg-[#1246B5] text-white shadow-[2px_2px_0px_0px_#091529]"
+                  : "text-[#091529] hover:bg-white/60"
+              }`}
+            >
+              Team Member
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLoginMode("owner");
+                setAuthError(null);
+              }}
+              className={`py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
+                loginMode === "owner"
+                  ? "bg-[#091529] text-[#F2A900] shadow-[2px_2px_0px_0px_#1246B5]"
+                  : "text-[#091529] hover:bg-white/60"
+              }`}
+            >
+              Owner / Admin
+            </button>
+          </div>
+
           <form onSubmit={handleSignIn} className="space-y-4">
+            {loginMode === "member" && (
+              <div>
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-[#091529] mb-1.5">
+                  Member Name or Email
+                </label>
+                <input
+                  type="text"
+                  value={memberNameInput}
+                  onChange={(e) => setMemberNameInput(e.target.value)}
+                  placeholder="e.g. Rahul Patil or rahul@aiktc.ac.in"
+                  autoComplete="username"
+                  className="w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-medium text-[#091529] placeholder-[#43526B] focus:outline-none focus:ring-2 focus:ring-[#1246B5]"
+                  required
+                />
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-extrabold uppercase tracking-wider text-[#091529] mb-1.5">
-                Password
+                {loginMode === "member" ? "Assigned Password" : "Owner Admin Password"}
               </label>
-              <input
-                type="password"
-                value={keyInput}
-                onChange={(e) => setKeyInput(e.target.value)}
-                placeholder="Type password"
-                className="w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-medium text-[#091529] placeholder-[#43526B] focus:outline-none focus:ring-2 focus:ring-[#1246B5]"
-                required
-              />
+              <div className="relative">
+                <input
+                  type={showPwd ? "text" : "password"}
+                  value={keyInput}
+                  onChange={(e) => setKeyInput(e.target.value)}
+                  placeholder={loginMode === "member" ? "Paste assigned password" : "Type admin password"}
+                  autoComplete="current-password"
+                  className="w-full px-4 py-2.5 pr-11 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-medium text-[#091529] placeholder-[#43526B] focus:outline-none focus:ring-2 focus:ring-[#1246B5]"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPwd((v) => !v)}
+                  aria-label={showPwd ? "Hide password" : "Show password"}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#43526B] hover:text-[#091529] cursor-pointer"
+                >
+                  {showPwd ? <FaEyeSlash className="w-4 h-4" /> : <FaEye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
+
             <button
               type="submit"
-              className="crav-sticker-sm w-full py-2.5 rounded-full bg-[#1246B5] text-[#F4F7FC] text-xs font-extrabold uppercase tracking-wider hover:bg-[#0B2F80] cursor-pointer"
+              disabled={signingIn}
+              className="crav-sticker-sm w-full py-3 rounded-full bg-[#1246B5] text-[#F4F7FC] text-xs font-extrabold uppercase tracking-wider hover:bg-[#0B2F80] disabled:opacity-60 cursor-pointer"
             >
-              Sign in
+              {signingIn ? "Verifying..." : loginMode === "member" ? "Sign in as Member" : "Sign in as Owner"}
             </button>
           </form>
 
           {authError && (
-            <p className="mt-4 text-xs text-red-800 bg-red-50 border-2 border-red-600 rounded-xl px-3 py-2 font-semibold">
+            <p className="mt-4 text-xs text-red-800 bg-red-50 border-2 border-red-600 rounded-xl px-3.5 py-2.5 font-semibold">
               {authError}
             </p>
           )}
 
-          <div className="mt-5 pt-4 border-t border-[#091529]/10 text-center">
+          <div className="mt-5 pt-4 border-t border-[#091529]/10 flex items-center justify-between text-xs font-bold">
             <Link
               href="/"
-              className="text-xs font-bold text-[#43526B] hover:text-[#1246B5] transition-colors"
+              className="text-[#43526B] hover:text-[#1246B5] transition-colors"
             >
               ← Back to Website
+            </Link>
+            <Link
+              href="/member-login"
+              className="text-[#1246B5] hover:underline"
+            >
+              Dedicated Member URL ↗
             </Link>
           </div>
         </div>
@@ -1475,7 +1610,7 @@ export default function AdminCMSPage() {
     );
   }
 
-  // Computed Metrics
+    // Computed Metrics
   const upcomingEventsCount = eventsDraft.filter((e) => !e.isPast && !e.isDraft).length;
   const draftEventsCount = eventsDraft.filter((e) => e.isDraft).length;
   const pastEventsCount = eventsDraft.filter((e) => e.isPast && !e.isDraft).length;
@@ -1501,6 +1636,7 @@ export default function AdminCMSPage() {
   }[] = [
     { id: "overview", label: "Overview", icon: FaThLarge },
     { id: "workspace", label: "Workspace", count: computeReadinessScore({ events: eventsDraft, teamMembers: teamDraft, faqs: faqsDraft, sponsors: sponsorsDraft, siteInfo: infoDraft }), icon: FaRocket },
+    { id: "tools100", label: "100 Tools", count: 100, icon: FaBolt },
     { id: "events", label: "Events", count: eventsDraft.length, icon: FaCalendarAlt },
     { id: "team", label: "Team", count: teamDraft.length, icon: FaUsers },
     { id: "media", label: "Media", count: totalMediaCount, icon: FaImage },
@@ -1543,7 +1679,7 @@ export default function AdminCMSPage() {
 
   const canAccessTab = (t: SectionTab): boolean => {
     if (effectiveIsOwner) return true;
-    if (t === "overview" || t === "workspace") return true;
+    if (t === "overview" || t === "workspace" || t === "tools100") return true;
     if (t === "roles" || t === "backup") return false;
     if (t === "events") return effectiveAllowed.includes("events");
     if (t === "team") return effectiveAllowed.includes("teamMembers");
@@ -2093,6 +2229,32 @@ export default function AdminCMSPage() {
                   applyLocal: setEventsDraft,
                   allowUndo: true,
                 });
+              }}
+            />
+          )}
+
+          {/* 100 POWER TOOLS SUITE */}
+          {tab === "tools100" && (
+            <PowerSuite100
+              events={eventsDraft}
+              teamMembers={teamDraft}
+              faqs={faqsDraft}
+              sponsors={sponsorsDraft}
+              siteInfo={infoDraft}
+              announcement={bannerDraft}
+              mediaCount={totalMediaCount}
+              roleUsers={roleUsers}
+              isOwner={effectiveIsOwner}
+              onCopyText={(text, label) => void copyText(text, label)}
+              onNavigateTab={(t) => setTab(t as SectionTab)}
+              onClearSiteCache={() => {
+                try {
+                  localStorage.removeItem("elite_site_content_cache_v1");
+                } catch {
+                  // ignore
+                }
+                void site.refreshContent();
+                pushToast("ok", "Site cache cleared & refreshed!");
               }}
             />
           )}

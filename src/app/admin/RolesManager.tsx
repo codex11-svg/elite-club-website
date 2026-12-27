@@ -162,7 +162,7 @@ export default function RolesManager({
   useEffect(() => {
     const id = window.setTimeout(() => {
       setNowMs(Date.now());
-      setPortalUrl(`${window.location.origin}/admin`);
+      setPortalUrl(`${window.location.origin}/member-login`);
     }, 0);
     return () => window.clearTimeout(id);
   }, []);
@@ -349,7 +349,7 @@ export default function RolesManager({
         </div>
         <div className="w-full pt-3 mt-1 border-t border-[#091529]/10 flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs text-[#43526B] flex flex-wrap items-center gap-2 min-w-0">
-            <span className="font-extrabold uppercase tracking-wider text-[#091529]">Member Login Portal:</span>
+            <span className="font-extrabold uppercase tracking-wider text-[#091529]">Member Login URL (Name + Password):</span>
             <code className="px-2.5 py-1 rounded-lg bg-[#F4F7FC] border border-[#091529]/20 text-[#1246B5] font-bold text-xs break-all">{portalUrl}</code>
             <span className="text-[11px]">(opens standalone in a new tab)</span>
           </div>
@@ -362,7 +362,7 @@ export default function RolesManager({
               <FaCopy className="w-3 h-3" /> Copy Login Link
             </button>
             <a
-              href="/admin"
+              href="/member-login"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border-2 border-[#1246B5] bg-[#1246B5]/10 text-[#1246B5] text-xs font-bold hover:bg-[#1246B5] hover:text-white transition-colors"

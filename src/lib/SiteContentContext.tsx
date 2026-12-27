@@ -147,22 +147,49 @@ const SiteContentContext = createContext<SiteContentState>({
   patchSection: () => {},
 });
 
+const CACHE_KEY = "elite_site_content_cache_v1";
+
+function readCachedContent(): ContentShape | null {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ContentShape>;
+    if (!parsed || typeof parsed !== "object") return null;
+    return { ...DEFAULT_STATE, ...parsed };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedContent(data: ContentShape): void {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 async function fetchMergedContent(): Promise<ContentShape | null> {
   try {
-    const [contentRes, assignmentsRes, legacyEventsRes] = await Promise.all([
-      fetch("/api/content", { cache: "no-store" }),
-      fetch("/api/media/assignments", { cache: "no-store" }),
-      fetch("/api/events", { cache: "no-store" }),
-    ]);
-
+    const contentRes = await fetch("/api/content", { cache: "no-store" });
     const content = contentRes.ok ? await contentRes.json() : {};
-    const assignments = assignmentsRes.ok
-      ? await assignmentsRes.json()
-      : { team: {}, events: {} };
-    const legacyEventsJson = legacyEventsRes.ok ? await legacyEventsRes.json() : { events: [] };
-    const legacyEvents: Event[] = Array.isArray(legacyEventsJson?.events)
-      ? legacyEventsJson.events
-      : [];
+
+    let assignments = { team: {} as Record<string, string>, events: {} as Record<string, string> };
+    let legacyEvents: Event[] = [];
+
+    if (!hasCmsEvents || !hasCmsTeam) {
+      const [assignmentsRes, legacyEventsRes] = await Promise.all([
+        fetch("/api/media/assignments", { cache: "no-store" }),
+        !hasCmsEvents ? fetch("/api/events", { cache: "no-store" }) : Promise.resolve(null),
+      ]);
+      if (assignmentsRes.ok) {
+        assignments = await assignmentsRes.json();
+      }
+      if (legacyEventsRes && legacyEventsRes.ok) {
+        const legacyEventsJson = await legacyEventsRes.json();
+        legacyEvents = Array.isArray(legacyEventsJson?.events) ? legacyEventsJson.events : [];
+      }
+    }
 
     const teamMap: Record<string, string> = assignments?.team || {};
     const eventMap: Record<string, string> = assignments?.events || {};
@@ -266,8 +293,17 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    const cached = readCachedContent();
+    if (cached) {
+      window.setTimeout(() => {
+        if (!cancelled) setState(cached);
+      }, 0);
+    }
     fetchMergedContent().then((next) => {
-      if (!cancelled && next) setState(next);
+      if (!cancelled && next) {
+        setState(next);
+        writeCachedContent(next);
+      }
     });
     return () => {
       cancelled = true;

@@ -5,6 +5,7 @@ import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
 
 const CONTENT_PATH = "meta/site-content.json";
 
+import { authorizeAdminRequest, hasBlobConfig as serverHasBlobConfig } from "@/lib/serverAuth";
 import type {
   ActivityEntry,
   AdminUserRecord,
@@ -13,20 +14,6 @@ import type {
   RolePermissionKey,
   SiteContentData,
 } from "@/lib/adminTypes";
-
-const ALL_PERMISSION_KEYS: RolePermissionKey[] = [
-  "events",
-  "teamMembers",
-  "media",
-  "announcement",
-  "faqs",
-  "sponsors",
-  "features",
-  "techStack",
-  "siteInfo",
-  "sitePages",
-  "maintenance",
-];
 
 const ALLOWED_SECTIONS = new Set([
   "events",
@@ -41,22 +28,8 @@ const ALLOWED_SECTIONS = new Set([
   "maintenance",
 ]);
 
-function hasBlobConfig(): boolean {
-  return Boolean(
-    process.env.BLOB_READ_WRITE_TOKEN ||
-      process.env.BLOB_STORE_ID ||
-      process.env.VERCEL_OIDC_TOKEN
-  );
-}
-
 function hashSecret(password: string, salt: string): string {
   return crypto.createHash("sha256").update(`${salt}:${password}`).digest("hex");
-}
-
-function safeEqual(aStr: string, bStr: string): boolean {
-  const a = Buffer.from(aStr);
-  const b = Buffer.from(bStr);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 function sanitizePublicUser(u: AdminUserRecord): PublicAdminUser {
@@ -72,18 +45,8 @@ function stripSensitive(data: SiteContentData): SiteContentData {
   return pub;
 }
 
-function isUserExpired(expiresAt?: string): boolean {
-  if (!expiresAt?.trim()) return false;
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(expiresAt.trim())
-    ? `${expiresAt.trim()}T23:59:59`
-    : expiresAt.trim();
-  const target = new Date(normalized).getTime();
-  if (Number.isNaN(target)) return false;
-  return target < Date.now();
-}
-
 async function readContent(): Promise<SiteContentData> {
-  if (!hasBlobConfig()) return {};
+  if (!serverHasBlobConfig()) return {};
 
   const { blobs } = await list({ prefix: CONTENT_PATH, limit: 1 });
   const match = blobs.find((b) => b.pathname === CONTENT_PATH);
@@ -125,75 +88,6 @@ function appendLog(
   return [entry, ...prev].slice(0, 100);
 }
 
-function authorizeRequest(
-  req: NextRequest,
-  current: SiteContentData
-): { ok: true; session: AuthSessionInfo } | { ok: false; status: number; error: string } {
-  const expectedKey = process.env.ADMIN_UPLOAD_KEY;
-  if (!expectedKey || expectedKey.trim().length < 6) {
-    return {
-      ok: false,
-      status: 503,
-      error: "ADMIN_UPLOAD_KEY is not configured in Vercel Environment Variables.",
-    };
-  }
-
-  const providedKey = (req.headers.get("x-admin-key") || "").trim();
-  if (!providedKey) {
-    return { ok: false, status: 401, error: "Password required." };
-  }
-
-  // 1. Check Master Owner Key
-  if (safeEqual(providedKey, expectedKey.trim())) {
-    return {
-      ok: true,
-      session: {
-        isOwner: true,
-        id: "owner",
-        name: "Super Admin",
-        roleLabel: "Owner",
-        allowedSections: ALL_PERMISSION_KEYS,
-        canDelete: true,
-        draftOnly: false,
-        canExport: true,
-        readOnly: false,
-      },
-    };
-  }
-
-  // 2. Check Assigned Member Access Accounts
-  const users = Array.isArray(current.adminUsers) ? current.adminUsers : [];
-  for (const user of users) {
-    if (!user?.passwordHash || !user?.salt) continue;
-    const candidateHash = hashSecret(providedKey, user.salt);
-    if (safeEqual(candidateHash, user.passwordHash)) {
-      if (!user.active) {
-        return { ok: false, status: 403, error: "Your access has been paused by the Admin." };
-      }
-      if (isUserExpired(user.expiresAt)) {
-        return { ok: false, status: 403, error: "Your access key has expired. Contact the Admin." };
-      }
-      return {
-        ok: true,
-        session: {
-          isOwner: false,
-          id: user.id,
-          name: user.name,
-          roleLabel: user.roleLabel,
-          allowedSections: Array.isArray(user.allowedSections) ? user.allowedSections : [],
-          canDelete: Boolean(user.canDelete),
-          draftOnly: Boolean(user.draftOnly),
-          canExport: Boolean(user.canExport),
-          readOnly: Boolean(user.readOnly),
-          expiresAt: user.expiresAt,
-        },
-      };
-    }
-  }
-
-  return { ok: false, status: 401, error: "Incorrect password." };
-}
-
 export async function GET() {
   try {
     const content = await readContent();
@@ -216,7 +110,7 @@ export async function POST(req: NextRequest) {
     current = {};
   }
 
-  const auth = authorizeRequest(req, current);
+  const auth = authorizeAdminRequest(req, current);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -256,7 +150,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (!hasBlobConfig()) {
+    if (!serverHasBlobConfig()) {
       return NextResponse.json(
         { error: "Vercel Blob is not connected. Connect a Blob store under Storage." },
         { status: 503 }
@@ -504,7 +398,7 @@ export async function DELETE(req: NextRequest) {
     current = {};
   }
 
-  const auth = authorizeRequest(req, current);
+  const auth = authorizeAdminRequest(req, current);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -517,7 +411,7 @@ export async function DELETE(req: NextRequest) {
     );
   }
 
-  if (!hasBlobConfig()) {
+  if (!serverHasBlobConfig()) {
     return NextResponse.json(
       { error: "Vercel Blob is not connected. Connect a Blob store under Storage." },
       { status: 503 }

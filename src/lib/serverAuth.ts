@@ -2,6 +2,7 @@ import crypto from "crypto";
 import type { NextRequest } from "next/server";
 import { list } from "@vercel/blob";
 import type {
+  AdminUserRecord,
   AuthSessionInfo,
   RolePermissionKey,
   SiteContentData,
@@ -55,7 +56,9 @@ export async function readContentForAuth(): Promise<SiteContentData> {
   if (!hasBlobConfig()) return {};
   try {
     const { blobs } = await list({ prefix: CONTENT_PATH, limit: 1 });
-    const match = blobs.find((b: { pathname: string; url: string }) => b.pathname === CONTENT_PATH);
+    const match = blobs.find(
+      (b: { pathname: string; url: string }) => b.pathname === CONTENT_PATH
+    );
     if (!match) return {};
     const res = await fetch(`${match.url}?t=${Date.now()}`, { cache: "no-store" });
     if (!res.ok) return {};
@@ -64,6 +67,29 @@ export async function readContentForAuth(): Promise<SiteContentData> {
   } catch {
     return {};
   }
+}
+
+function userMatchesIdentifier(user: AdminUserRecord, identifier: string): boolean {
+  const target = identifier.trim().toLowerCase();
+  if (!target) return false;
+  const nameMatch = (user.name || "").trim().toLowerCase() === target;
+  const emailMatch = (user.email || "").trim().toLowerCase() === target;
+  return nameMatch || emailMatch;
+}
+
+function buildMemberSession(user: AdminUserRecord): AuthSessionInfo {
+  return {
+    isOwner: false,
+    id: user.id,
+    name: user.name,
+    roleLabel: user.roleLabel,
+    allowedSections: Array.isArray(user.allowedSections) ? user.allowedSections : [],
+    canDelete: Boolean(user.canDelete),
+    draftOnly: Boolean(user.draftOnly),
+    canExport: Boolean(user.canExport),
+    readOnly: Boolean(user.readOnly),
+    expiresAt: user.expiresAt,
+  };
 }
 
 export function authorizeAdminRequest(
@@ -80,11 +106,47 @@ export function authorizeAdminRequest(
   }
 
   const providedKey = (req.headers.get("x-admin-key") || "").trim();
+  const providedUser = (req.headers.get("x-admin-user") || "").trim();
+
   if (!providedKey) {
     return { ok: false, status: 401, error: "Password required." };
   }
 
-  // 1. Check Master Owner Key
+  const users = Array.isArray(current.adminUsers) ? current.adminUsers : [];
+
+  // 1. Member Name/Email + Password Login Mode
+  if (providedUser) {
+    const matchedUsers = users.filter((u) => userMatchesIdentifier(u, providedUser));
+    if (matchedUsers.length === 0) {
+      return {
+        ok: false,
+        status: 401,
+        error: `Member "${providedUser}" not found. Check spelling or ask the Admin.`,
+      };
+    }
+
+    for (const user of matchedUsers) {
+      if (!user?.passwordHash || !user?.salt) continue;
+      const candidateHash = hashSecret(providedKey, user.salt);
+      if (safeEqual(candidateHash, user.passwordHash)) {
+        if (!user.active) {
+          return { ok: false, status: 403, error: "Your access has been paused by the Admin." };
+        }
+        if (isUserExpired(user.expiresAt)) {
+          return { ok: false, status: 403, error: "Your access key has expired. Contact the Admin." };
+        }
+        return { ok: true, session: buildMemberSession(user) };
+      }
+    }
+
+    return {
+      ok: false,
+      status: 401,
+      error: `Incorrect password for ${matchedUsers[0].name}.`,
+    };
+  }
+
+  // 2. Owner Master Key Mode
   if (safeEqual(providedKey, expectedKey.trim())) {
     return {
       ok: true,
@@ -102,8 +164,7 @@ export function authorizeAdminRequest(
     };
   }
 
-  // 2. Check Assigned Member Access Accounts
-  const users = Array.isArray(current.adminUsers) ? current.adminUsers : [];
+  // 3. Fallback: direct password match for assigned member accounts
   for (const user of users) {
     if (!user?.passwordHash || !user?.salt) continue;
     const candidateHash = hashSecret(providedKey, user.salt);
@@ -114,21 +175,7 @@ export function authorizeAdminRequest(
       if (isUserExpired(user.expiresAt)) {
         return { ok: false, status: 403, error: "Your access key has expired. Contact the Admin." };
       }
-      return {
-        ok: true,
-        session: {
-          isOwner: false,
-          id: user.id,
-          name: user.name,
-          roleLabel: user.roleLabel,
-          allowedSections: Array.isArray(user.allowedSections) ? user.allowedSections : [],
-          canDelete: Boolean(user.canDelete),
-          draftOnly: Boolean(user.draftOnly),
-          canExport: Boolean(user.canExport),
-          readOnly: Boolean(user.readOnly),
-          expiresAt: user.expiresAt,
-        },
-      };
+      return { ok: true, session: buildMemberSession(user) };
     }
   }
 

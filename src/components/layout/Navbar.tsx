@@ -126,7 +126,7 @@ export default function Navbar() {
     }
   };
 
-  if (pathname === "/admin") return null;
+  if (pathname === "/admin" || pathname === "/member-login") return null;
 
   return (
     <>
