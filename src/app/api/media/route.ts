@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
 import { put, list, del } from "@vercel/blob";
+import {
+  authorizeAdminRequest,
+  hasBlobConfig,
+  readContentForAuth,
+} from "@/lib/serverAuth";
 
 const ALLOWED_CATEGORIES = new Set(["events", "team"]);
 const ALLOWED_MIME_TYPES = new Set([
@@ -11,33 +15,7 @@ const ALLOWED_MIME_TYPES = new Set([
 ]);
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
-function isAuthorized(req: NextRequest): { ok: true } | { ok: false; status: number; error: string } {
-  const expectedKey = process.env.ADMIN_UPLOAD_KEY;
-  if (!expectedKey || expectedKey.trim().length < 6) {
-    return {
-      ok: false,
-      status: 503,
-      error: "Server upload key is not configured. Set ADMIN_UPLOAD_KEY in Vercel Environment Variables.",
-    };
-  }
 
-  const providedKey = req.headers.get("x-admin-key") || "";
-  const a = Buffer.from(providedKey);
-  const b = Buffer.from(expectedKey);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return { ok: false, status: 401, error: "Invalid admin key." };
-  }
-
-  return { ok: true };
-}
-
-function hasBlobConfig(): boolean {
-  return Boolean(
-    process.env.BLOB_READ_WRITE_TOKEN ||
-      process.env.BLOB_STORE_ID ||
-      process.env.VERCEL_OIDC_TOKEN
-  );
-}
 
 function sanitizeName(raw: string): string {
   return raw
@@ -62,7 +40,8 @@ function getExtension(mimeType: string, originalName: string): string {
 }
 
 export async function GET(req: NextRequest) {
-  const auth = isAuthorized(req);
+  const currentContent = await readContentForAuth();
+  const auth = authorizeAdminRequest(req, currentContent);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -98,9 +77,23 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = isAuthorized(req);
+  const currentContent = await readContentForAuth();
+  const auth = authorizeAdminRequest(req, currentContent);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+  const { session } = auth;
+  const canUpload =
+    session.isOwner ||
+    (!session.readOnly &&
+      (session.allowedSections.includes("media") ||
+        session.allowedSections.includes("events") ||
+        session.allowedSections.includes("teamMembers")));
+  if (!canUpload) {
+    return NextResponse.json(
+      { error: "Your role does not have permission to upload media." },
+      { status: 403 }
+    );
   }
 
   if (!hasBlobConfig()) {
@@ -162,9 +155,20 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const auth = isAuthorized(req);
+  const currentContent = await readContentForAuth();
+  const auth = authorizeAdminRequest(req, currentContent);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+  const { session } = auth;
+  const canDeleteMedia =
+    session.isOwner ||
+    (!session.readOnly && session.canDelete && session.allowedSections.includes("media"));
+  if (!canDeleteMedia) {
+    return NextResponse.json(
+      { error: "Your role does not have permission to delete media." },
+      { status: 403 }
+    );
   }
 
   if (!hasBlobConfig()) {

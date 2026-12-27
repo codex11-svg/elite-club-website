@@ -138,13 +138,13 @@ function authorizeRequest(
     };
   }
 
-  const providedKey = req.headers.get("x-admin-key") || "";
+  const providedKey = (req.headers.get("x-admin-key") || "").trim();
   if (!providedKey) {
     return { ok: false, status: 401, error: "Password required." };
   }
 
   // 1. Check Master Owner Key
-  if (safeEqual(providedKey, expectedKey)) {
+  if (safeEqual(providedKey, expectedKey.trim())) {
     return {
       ok: true,
       session: {

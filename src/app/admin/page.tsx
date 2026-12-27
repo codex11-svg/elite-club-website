@@ -715,10 +715,8 @@ export default function AdminCMSPage() {
         ]);
         const evJson = evRes.ok ? await evRes.json() : { blobs: [] };
         const tmJson = tmRes.ok ? await tmRes.json() : { blobs: [] };
-        if (evRes.status === 401 || tmRes.status === 401) {
-          sessionStorage.removeItem("elite_admin_key");
-          setAdminKey("");
-          setAuthError("Incorrect password.");
+        if (evRes.status === 401 || tmRes.status === 401 || evRes.status === 403 || tmRes.status === 403) {
+          setAllMedia({ events: [], team: [] });
           return;
         }
         setAllMedia({
@@ -761,10 +759,8 @@ export default function AdminCMSPage() {
     ])
       .then(async ([evRes, tmRes]) => {
         if (cancelled) return;
-        if (evRes.status === 401 || tmRes.status === 401) {
-          sessionStorage.removeItem("elite_admin_key");
-          setAdminKey("");
-          setAuthError("Incorrect password.");
+        if (evRes.status === 401 || tmRes.status === 401 || evRes.status === 403 || tmRes.status === 403) {
+          setAllMedia({ events: [], team: [] });
           return;
         }
         const evJson = evRes.ok ? await evRes.json() : { blobs: [] };

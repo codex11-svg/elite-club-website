@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
 import { list, put } from "@vercel/blob";
+import {
+  authorizeAdminRequest,
+  hasBlobConfig,
+  readContentForAuth,
+} from "@/lib/serverAuth";
 
 const ASSIGNMENTS_PATH = "meta/assignments.json";
 const ALLOWED_CATEGORIES = new Set(["events", "team"]);
@@ -12,33 +16,7 @@ export interface MediaAssignments {
 
 const EMPTY_ASSIGNMENTS: MediaAssignments = { team: {}, events: {} };
 
-function hasBlobConfig(): boolean {
-  return Boolean(
-    process.env.BLOB_READ_WRITE_TOKEN ||
-      process.env.BLOB_STORE_ID ||
-      process.env.VERCEL_OIDC_TOKEN
-  );
-}
 
-function isAuthorized(req: NextRequest): { ok: true } | { ok: false; status: number; error: string } {
-  const expectedKey = process.env.ADMIN_UPLOAD_KEY;
-  if (!expectedKey || expectedKey.trim().length < 6) {
-    return {
-      ok: false,
-      status: 503,
-      error: "Server upload key is not configured. Set ADMIN_UPLOAD_KEY in Vercel Environment Variables.",
-    };
-  }
-
-  const providedKey = req.headers.get("x-admin-key") || "";
-  const a = Buffer.from(providedKey);
-  const b = Buffer.from(expectedKey);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return { ok: false, status: 401, error: "Invalid admin key." };
-  }
-
-  return { ok: true };
-}
 
 async function readAssignments(): Promise<MediaAssignments> {
   if (!hasBlobConfig()) return { ...EMPTY_ASSIGNMENTS };
@@ -81,9 +59,23 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = isAuthorized(req);
+  const currentContent = await readContentForAuth();
+  const auth = authorizeAdminRequest(req, currentContent);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+  const { session } = auth;
+  const canEditAssign =
+    session.isOwner ||
+    (!session.readOnly &&
+      (session.allowedSections.includes("media") ||
+        session.allowedSections.includes("events") ||
+        session.allowedSections.includes("teamMembers")));
+  if (!canEditAssign) {
+    return NextResponse.json(
+      { error: "Your role does not have permission to change media assignments." },
+      { status: 403 }
+    );
   }
 
   if (!hasBlobConfig()) {
@@ -135,9 +127,23 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const auth = isAuthorized(req);
+  const currentContent = await readContentForAuth();
+  const auth = authorizeAdminRequest(req, currentContent);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+  const { session } = auth;
+  const canEditAssign =
+    session.isOwner ||
+    (!session.readOnly &&
+      (session.allowedSections.includes("media") ||
+        session.allowedSections.includes("events") ||
+        session.allowedSections.includes("teamMembers")));
+  if (!canEditAssign) {
+    return NextResponse.json(
+      { error: "Your role does not have permission to change media assignments." },
+      { status: 403 }
+    );
   }
 
   if (!hasBlobConfig()) {
