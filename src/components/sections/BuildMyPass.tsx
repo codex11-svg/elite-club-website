@@ -1,6 +1,9 @@
 "use client";
 
-import { useState, useRef, useMemo } from "react";
+import DialogLayer from "@/components/ui/DialogLayer";
+
+import MemberDashboard, { type Membership } from "./MemberDashboard";
+import { useState, useRef, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   FaIdBadge,
@@ -27,7 +30,7 @@ type PassType = "student" | "faculty";
 type PassThemeKey = "blue" | "amber" | "teal" | "navy";
 type BuilderMode = "create" | "lookup";
 
-interface SavedPassRecord {
+interface SavedPassRecord extends Membership {
   id: string;
   passId: string;
   passType: PassType;
@@ -92,8 +95,12 @@ const THEMES: Record<
 const STUDENT_YEARS = ["FE", "SE", "TE", "BE"];
 const STUDENT_TRACKS = [
   "IoT & Embedded",
-  "AI / ML",
-  "Web Dev",
+  "AI / Machine Learning",
+  "Web Development",
+  "UI/UX Design",
+  "Cloud & DevOps",
+  "Data Science",
+  "Mobile Development",
   "Cybersecurity",
   "Hardware & PCB",
   "Event Squad",
@@ -217,8 +224,8 @@ async function loadSafeCanvasImage(src: string): Promise<HTMLImageElement | null
   });
 }
 
-export default function BuildMyPass() {
-  const { faculty } = useSiteContent();
+export default function BuildMyPass({ defaultTrack = STUDENT_TRACKS[0] }: { defaultTrack?: string }) {
+  const { faculty, siteInfo } = useSiteContent();
   const visibleFaculty = useMemo(
     () => (faculty || []).filter((f) => f.isVisible !== false),
     [faculty]
@@ -230,7 +237,7 @@ export default function BuildMyPass() {
   const [passType, setPassType] = useState<PassType>("student");
   const [name, setName] = useState("");
   const [studentYear, setStudentYear] = useState("SE");
-  const [studentTrack, setStudentTrack] = useState("IoT & Embedded");
+  const [studentTrack, setStudentTrack] = useState(defaultTrack);
   const [studentRoll, setStudentRoll] = useState("");
 
   const [activeFacultyId, setActiveFacultyId] = useState<number | null>(null);
@@ -247,6 +254,15 @@ export default function BuildMyPass() {
   const [showPhotoModal, setShowPhotoModal] = useState(false);
 
   // Lookup state
+  const [accessCode, setAccessCode] = useState("");
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("dashboard")) return;
+    const timer = window.setTimeout(() => {
+      setMode("lookup");
+      document.getElementById("build-my-pass")?.scrollIntoView();
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, []);
   const [lookupInput, setLookupInput] = useState("");
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState("");
@@ -300,7 +316,7 @@ export default function BuildMyPass() {
       : "XXECXX";
 
   const passId = isViewingLookup ? foundPass.passId : issuedPassId || previewPassId;
-  const isVerified = isViewingLookup || Boolean(issuedPassId);
+  const isSaved = isViewingLookup || Boolean(issuedPassId);
   const matrix = useMemo(() => buildMatrix(passId), [passId]);
 
   const invalidateIssued = () => {
@@ -321,6 +337,7 @@ export default function BuildMyPass() {
     }
     try {
       const resized = await resizeImageToDataUrl(file, 360);
+      invalidateIssued();
       setPhotoDataUrl(resized);
       setFeedback({ type: "ok", text: "Photo added to your pass!" });
     } catch {
@@ -411,6 +428,7 @@ export default function BuildMyPass() {
         error?: string;
         existingPassId?: string;
         savedToCloud?: boolean;
+        accessCode?: string;
       };
 
       if (res.status === 409 && json.existingPassId) {
@@ -424,17 +442,16 @@ export default function BuildMyPass() {
         return;
       }
 
-      if (!res.ok || !json.pass) {
+      if (!res.ok || !json.pass || !json.savedToCloud || !json.accessCode) {
         setFeedback({ type: "err", text: json.error || "Could not issue pass right now." });
         return;
       }
 
+      setAccessCode(json.accessCode);
       setIssuedPassId(json.pass.passId);
       setFeedback({
         type: "ok",
-        text: json.savedToCloud
-          ? `Official pass ${json.pass.passId} created! Save it or view it anytime using your Pass ID.`
-          : `Pass ${json.pass.passId} generated! (Cloud storage not connected locally.)`,
+        text: `Pass ${json.pass.passId} submitted for review. Save your private code below.`,
       });
     } catch {
       setFeedback({
@@ -449,7 +466,7 @@ export default function BuildMyPass() {
   const handleLookupPass = async (overrideId?: string) => {
     const query = (overrideId ?? lookupInput).trim().toUpperCase();
     if (!query) {
-      setLookupError("Enter your Pass ID or Roll No (e.g. 24EC40 or FAC-1).");
+      setLookupError("Enter your private access code.");
       return;
     }
     setLookupInput(query);
@@ -457,7 +474,10 @@ export default function BuildMyPass() {
     setLookupError("");
     setFoundPass(null);
     try {
-      const res = await fetch(`/api/passes?passId=${encodeURIComponent(query)}`, {
+      const res = await fetch("/api/passes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "lookup", code: query }),
         cache: "no-store",
       });
       const json = (await res.json().catch(() => ({}))) as {
@@ -465,7 +485,7 @@ export default function BuildMyPass() {
         error?: string;
       };
       if (!res.ok || !json.pass) {
-        setLookupError(json.error || `No issued pass found for "${query}".`);
+        setLookupError(json.error || "Private code not recognized.");
         return;
       }
       setFoundPass(json.pass);
@@ -630,7 +650,7 @@ export default function BuildMyPass() {
 
     ctx.fillStyle = "#43526B";
     ctx.font = "800 18px system-ui, sans-serif";
-    ctx.fillText(isVerified ? "VERIFIED PASS ID" : "OFFICIAL PASS ID", cx + 290, cy + 872);
+    ctx.fillText(isSaved ? "APPLICATION ID" : "PREVIEW ONLY", cx + 290, cy + 872);
     ctx.fillStyle = "#1246B5";
     ctx.font = "900 38px monospace";
     ctx.fillText(passId, cx + 290, cy + 924);
@@ -719,9 +739,9 @@ export default function BuildMyPass() {
   };
 
   const handleShare = async () => {
-    const shareText = `Check out my ${
+    const shareText = `Check out my ${isSaved ? "saved pass" : "pass preview"} for ${
       activeType === "faculty" ? "Faculty" : "Student"
-    } Pass for The Elite Club (AIKTC Dept. of ECS) — Pass ID: ${passId}. Build or view yours & tag @eliteclub_aiktc!`;
+    } members of The Elite Club (AIKTC Dept. of ECS). Build yours & tag @eliteclub_aiktc!`;
     const url = typeof window !== "undefined" ? `${window.location.origin}/#build-my-pass` : "";
 
     if (typeof navigator !== "undefined" && navigator.share) {
@@ -744,6 +764,7 @@ export default function BuildMyPass() {
   };
 
   const handleReset = () => {
+    setAccessCode("");
     setName("");
     setStudentRoll("");
     setFacultySpec("");
@@ -756,11 +777,9 @@ export default function BuildMyPass() {
   };
 
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(
-    `I just built my official ${
+    `I just built my ${
       activeType === "faculty" ? "Faculty" : "Student"
-    } Pass for The Elite Club (AIKTC Dept. of ECS)!\nName: ${displayName}\nPass ID: ${passId}\nTag @eliteclub_aiktc\n${
-      typeof window !== "undefined" ? `${window.location.origin}/#build-my-pass` : ""
-    }`
+    } ${isSaved ? "pass" : "pass preview"} for The Elite Club (AIKTC Dept. of ECS)!\nTag @eliteclub_aiktc`
   )}`;
 
   return (
@@ -771,7 +790,7 @@ export default function BuildMyPass() {
       {/* Hidden shared file input */}
       <input
         ref={fileRef}
-        type="file"
+        type="file" aria-label="Choose pass photo"
         accept="image/*"
         className="hidden"
         onChange={(e) => void handlePhotoPick(e.target.files?.[0] || null)}
@@ -780,13 +799,7 @@ export default function BuildMyPass() {
       {/* One-Time Generation Photo Confirmation Pop-Up */}
       <AnimatePresence>
         {showPhotoModal && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-[#091529]/65 backdrop-blur-xs flex items-center justify-center p-4"
-            onClick={() => setShowPhotoModal(false)}
-          >
+          <DialogLayer label="Review application" close={() => setShowPhotoModal(false)} className="fixed inset-0 z-[100] bg-[#091529]/65 backdrop-blur-xs flex items-center justify-center p-4">
             <motion.div
               initial={{ opacity: 0, scale: 0.94, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -809,12 +822,12 @@ export default function BuildMyPass() {
                 </div>
                 <div>
                   <h3 className="font-display text-2xl uppercase text-[#091529] leading-none">
-                    One-Time <span className="text-[#1246B5]">Pass Warning</span>
+                    Review <span className="text-[#1246B5]">application</span>
                   </h3>
                   <p className="text-xs font-semibold text-[#43526B] mt-1 leading-relaxed">
                     Pass ID <span className="font-mono font-black text-[#091529]">{previewPassId}</span>{" "}
                     can only be generated <strong>once</strong>. You won&apos;t be able to regenerate it
-                    or change your photo afterward.
+                    or change your photo afterward. Keep the private code you receive safe. Anyone with that code can view your pass and photo.
                   </p>
                 </div>
               </div>
@@ -859,7 +872,7 @@ export default function BuildMyPass() {
                   className="flex-1 crav-sticker-sm min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer"
                 >
                   <FaShieldAlt className="w-3.5 h-3.5" />
-                  {photoDataUrl ? "Confirm & Generate" : "Generate Without Photo"}
+                  {photoDataUrl ? "Confirm and submit" : "Submit without photo"}
                 </button>
                 <button
                   type="button"
@@ -870,7 +883,7 @@ export default function BuildMyPass() {
                 </button>
               </div>
             </motion.div>
-          </motion.div>
+          </DialogLayer>
         )}
       </AnimatePresence>
 
@@ -881,7 +894,7 @@ export default function BuildMyPass() {
             <div>
               <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#1246B5] border-2 border-[#091529] text-[#F4F7FC] text-[11px] font-extrabold uppercase tracking-wider mb-3 shadow-[3px_3px_0_0_#091529]">
                 <FaIdBadge className="w-3.5 h-3.5 text-[#F2A900]" />
-                ECS Verified Passes
+                ECS Builder Passes
               </span>
               <h2 className="font-display text-5xl sm:text-6xl leading-[0.9] text-[#091529] uppercase">
                 BUILD YOUR <span className="text-[#1246B5]">ELITE PASS</span>
@@ -889,15 +902,17 @@ export default function BuildMyPass() {
               <p className="text-sm sm:text-base text-[#43526B] font-medium mt-3 max-w-xl leading-relaxed">
                 Exclusively for ECS students (Roll No format <strong>XXECXX</strong>, e.g.{" "}
                 <strong>24EC40</strong>) and Admin-added Faculty. Each pass can only be generated
-                once — look it up anytime using your Pass ID.
+                once. The club reviews applications before approving membership.
               </p>
             </div>
 
-            {/* Mode Switcher: Create Pass | View My Pass */}
+            {/* Mode Switcher: Create Pass | Dashboard */}
             <div className="inline-flex p-1 rounded-full bg-[#E4ECFA] border-2 border-[#091529] shadow-[3px_3px_0_0_#091529]">
               <button
                 type="button"
                 onClick={() => {
+                  setFoundPass(null);
+                  setLookupInput("");
                   setMode("create");
                   setLookupError("");
                 }}
@@ -917,7 +932,7 @@ export default function BuildMyPass() {
                   mode === "lookup" ? "bg-[#1246B5] text-white" : "text-[#091529] hover:bg-white/70"
                 }`}
               >
-                <FaSearch className="w-3 h-3" /> View My Pass
+                <FaSearch className="w-3 h-3" /> Dashboard
               </button>
             </div>
 
@@ -925,11 +940,10 @@ export default function BuildMyPass() {
               <div className="space-y-4 bg-[#F4F7FC] border-2 border-[#091529] rounded-3xl p-5 sm:p-6 shadow-[5px_5px_0_0_#091529]">
                 <div>
                   <h3 className="font-display text-2xl uppercase text-[#091529] leading-none">
-                    Find Your <span className="text-[#1246B5]">Saved Pass</span>
+                    Member <span className="text-[#1246B5]">Dashboard</span>
                   </h3>
                   <p className="text-xs font-medium text-[#43526B] mt-1">
-                    Enter your student Roll No / Pass ID (e.g. <strong>24EC40</strong>) or faculty Pass ID
-                    (e.g. <strong>FAC-1</strong>).
+                    Use your private code. If you lose it, contact the club to verify your identity.
                   </p>
                 </div>
 
@@ -941,13 +955,14 @@ export default function BuildMyPass() {
                   className="flex flex-col sm:flex-row gap-2.5"
                 >
                   <input
-                    type="text"
+                    type="password" autoComplete="off" aria-label="Private access code"
                     value={lookupInput}
                     onChange={(e) => {
+                      setFoundPass(null);
                       setLookupInput(e.target.value.toUpperCase());
                       setLookupError("");
                     }}
-                    placeholder="Enter Pass ID (e.g. 24EC40 or FAC-1)"
+                    placeholder="Private access code"
                     className="flex-1 px-4 py-3 rounded-xl bg-white border-2 border-[#091529] font-mono text-sm font-black uppercase text-[#091529] focus:outline-none focus:ring-2 focus:ring-[#1246B5]"
                   />
                   <button
@@ -956,25 +971,21 @@ export default function BuildMyPass() {
                     className="crav-sticker-sm min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-60"
                   >
                     <FaSearch className="w-3.5 h-3.5" />
-                    {lookupLoading ? "Searching..." : "View Pass"}
+                    {lookupLoading ? "Searching..." : "Open dashboard"}
                   </button>
                 </form>
 
                 {lookupError && (
-                  <p className="text-xs font-bold text-red-700 bg-red-50 border-2 border-red-400 rounded-xl px-3.5 py-2.5">
+                  <p role="alert" className="text-xs font-bold text-red-700 bg-red-50 border-2 border-red-400 rounded-xl px-3.5 py-2.5">
                     {lookupError}
                   </p>
                 )}
 
                 {foundPass && (
                   <div className="space-y-3 pt-2">
-                    <div className="flex items-center gap-2 text-xs font-extrabold text-[#0E7C94] bg-[#E0F5F9] border-2 border-[#0E7C94] rounded-xl px-3.5 py-2.5">
-                      <FaCheckCircle className="w-4 h-4 shrink-0" />
-                      <span>
-                        Verified {foundPass.passType} pass found — issued{" "}
-                        {new Date(foundPass.createdAt).toLocaleDateString()}.
-                      </span>
-                    </div>
+                    <MemberDashboard member={foundPass} code={lookupInput}
+                      refresh={() => handleLookupPass()}
+                      close={() => { setFoundPass(null); setLookupInput(""); handleReset(); }} />
 
                     <div className="flex flex-wrap gap-2">
                       <button
@@ -1051,10 +1062,10 @@ export default function BuildMyPass() {
                   {passType === "student" ? (
                     <>
                       <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
+                        <label htmlFor="pass-name" className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
                           Full Name *
                         </label>
-                        <input
+                        <input id="pass-name" required
                           type="text"
                           maxLength={48}
                           value={name}
@@ -1068,10 +1079,10 @@ export default function BuildMyPass() {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
+                        <label htmlFor="pass-studentRoll" className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
                           ECS Roll No (XXECXX) *
                         </label>
-                        <input
+                        <input id="pass-studentRoll" required
                           type="text"
                           maxLength={6}
                           value={studentRoll}
@@ -1102,10 +1113,10 @@ export default function BuildMyPass() {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
+                        <label htmlFor="pass-studentYear" className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
                           Year
                         </label>
-                        <select
+                        <select id="pass-studentYear"
                           value={studentYear}
                           onChange={(e) => {
                             setStudentYear(e.target.value);
@@ -1122,10 +1133,10 @@ export default function BuildMyPass() {
                       </div>
 
                       <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
+                        <label htmlFor="pass-studentTrack" className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
                           Track / Squad
                         </label>
-                        <select
+                        <select id="pass-studentTrack"
                           value={studentTrack}
                           onChange={(e) => {
                             setStudentTrack(e.target.value);
@@ -1144,10 +1155,10 @@ export default function BuildMyPass() {
                   ) : (
                     <>
                       <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
+                        <label htmlFor="pass-activeFacultyId" className="block text-[11px] font-extrabold uppercase tracking-wider text-[#091529] mb-1">
                           Select Admin-Verified Faculty Member *
                         </label>
-                        <select
+                        <select id="pass-activeFacultyId" required
                           value={activeFacultyId ? String(activeFacultyId) : ""}
                           onChange={(e) => handleSelectFaculty(e.target.value)}
                           className="w-full px-4 py-2.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529] text-sm font-bold text-[#091529]"
@@ -1196,7 +1207,7 @@ export default function BuildMyPass() {
                             invalidateIssued();
                           }}
                           title={t.label}
-                          aria-label={`Select ${t.label} theme`}
+                          aria-pressed={active} aria-label={`Select ${t.label} theme`}
                           style={{ backgroundColor: t.bg }}
                           className={`w-9 h-9 rounded-full border-2 cursor-pointer transition-transform ${
                             active
@@ -1221,6 +1232,7 @@ export default function BuildMyPass() {
                       <button
                         type="button"
                         onClick={() => {
+                          invalidateIssued();
                           setPhotoDataUrl("");
                           if (fileRef.current) fileRef.current.value = "";
                         }}
@@ -1245,7 +1257,7 @@ export default function BuildMyPass() {
                           : "text-red-700 bg-red-50 border-red-400"
                       }`}
                     >
-                      <span className="flex items-center gap-2">
+                      <span role="status" className="flex items-center gap-2">
                         {feedback.type === "ok" && <FaCheckCircle className="w-3.5 h-3.5 shrink-0" />}
                         {feedback.text}
                       </span>
@@ -1254,16 +1266,40 @@ export default function BuildMyPass() {
                           type="button"
                           onClick={() => {
                             setMode("lookup");
-                            void handleLookupPass(existingPassConflict);
+                            setLookupInput("");
                           }}
                           className="px-3 py-1 rounded-full bg-[#091529] text-[#F2A900] text-[10px] font-extrabold uppercase cursor-pointer"
                         >
-                          View Existing Pass →
+                          Open dashboard →
                         </button>
                       )}
                     </motion.div>
                   )}
                 </AnimatePresence>
+
+                {accessCode && (
+                  <div role="status" className="bg-[#091529] text-white rounded-2xl p-5 space-y-3 text-sm">
+                    <strong className="text-[#F2A900]">Save this private access code now</strong>
+                    <code className="block break-all select-all text-base">{accessCode}</code>
+                    <p>Store this in a password manager. It will disappear when you leave. Never share it.</p>
+                    <button type="button" className="underline cursor-pointer" onClick={() => {
+                      setMode("lookup");
+                      void handleLookupPass(accessCode);
+                    }}>Open my dashboard</button>
+                  </div>
+                )}
+                {passType === "student" && siteInfo.email && !accessCode && (
+                  <div className="rounded-2xl bg-[#E4ECFA] p-4 text-sm text-[#091529]">
+                    <p className="font-bold">Prefer email?</p>
+                    <p className="my-2">Email the club for help. A dashboard code is issued only through the online application.</p>
+                    <a className="inline-block text-[#1246B5] font-bold underline"
+                      href={`mailto:${siteInfo.email}?subject=Elite%20Club%20membership&body=${encodeURIComponent(
+                        `Hello Elite Club,\n\nI would like to join the club.\nName: ${name.trim()}\nYear: ${studentYear}\nTrack: ${studentTrack}\n`
+                      )}`}>
+                      Email the club
+                    </a>
+                  </div>
+                )}
 
                 {/* Action Buttons */}
                 <div className="flex flex-wrap gap-2.5 pt-1">
@@ -1279,12 +1315,12 @@ export default function BuildMyPass() {
                   >
                     {issuedPassId ? (
                       <>
-                        <FaShieldAlt className="w-3.5 h-3.5" /> Verified: {issuedPassId}
+                        <FaShieldAlt className="w-3.5 h-3.5" /> Saved: {issuedPassId}
                       </>
                     ) : (
                       <>
                         <FaMagic className="w-3.5 h-3.5" />
-                        {issuing ? "Issuing..." : "Issue Official Pass"}
+                        {issuing ? "Submitting..." : "Submit application"}
                       </>
                     )}
                   </button>
@@ -1414,7 +1450,7 @@ export default function BuildMyPass() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <span className="text-[9px] font-extrabold uppercase tracking-wider text-[#43526B] block">
-                    {isVerified ? "Verified Pass ID" : "Preview Pass ID"}
+                    {isSaved ? "Application ID" : "Preview Pass ID"}
                   </span>
                   <div className="flex items-center justify-between gap-1">
                     <span className="font-mono text-sm font-black text-[#1246B5] truncate">

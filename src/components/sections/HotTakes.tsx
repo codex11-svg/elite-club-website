@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useStoredObject } from "@/lib/useStoredObject";
 import { motion, AnimatePresence } from "framer-motion";
 import { FaFire, FaRedo, FaWhatsapp, FaShareAlt, FaCheck, FaArrowRight, FaDownload } from "react-icons/fa";
 
@@ -74,18 +75,9 @@ const polls: Poll[] = [
 
 export default function HotTakes() {
   const [index, setIndex] = useState(0);
-  const [picks, setPicks] = useState<Record<string, "left" | "right">>({});
+  const [picks, setPicks] = useStoredObject<Record<string, "left" | "right">>("ecs_builder_receipt", {});
   const [shared, setShared] = useState(false);
   const [savedPng, setSavedPng] = useState(false);
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("ecs_builder_receipt");
-      if (saved) setPicks(JSON.parse(saved));
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
 
   const current = polls[index];
   const isFinished = index >= polls.length;
@@ -95,11 +87,6 @@ export default function HotTakes() {
     if (!current || userChoice) return;
     const next = { ...picks, [current.id]: side };
     setPicks(next);
-    try {
-      localStorage.setItem("ecs_builder_receipt", JSON.stringify(next));
-    } catch {
-      // Ignore storage errors
-    }
   };
 
   const handleNext = () => setIndex((prev) => prev + 1);
@@ -107,11 +94,6 @@ export default function HotTakes() {
   const handleRestart = () => {
     setPicks({});
     setIndex(0);
-    try {
-      localStorage.removeItem("ecs_builder_receipt");
-    } catch {
-      // Ignore storage errors
-    }
   };
 
   const chosenLabels = polls.map((p) => {

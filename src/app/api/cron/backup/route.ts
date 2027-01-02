@@ -1,6 +1,7 @@
+import { boardKey } from "@/lib/discoverStore";
 import { NextRequest, NextResponse } from "next/server";
-import { del, list, put } from "@vercel/blob";
-import { CONTENT_PATH, hasBlobConfig, safeEqual } from "@/lib/serverAuth";
+import { transaction, hasPrivateStore } from "@/lib/privateStore";
+import { CONTENT_PATH, safeEqual } from "@/lib/serverAuth";
 import { logJson, makeRequestId } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
@@ -25,70 +26,60 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  if (!hasBlobConfig()) {
+  if (!hasPrivateStore()) {
     return NextResponse.json(
-      { error: "Vercel Blob is not connected." },
+      { error: "Private database is not connected." },
       { status: 503 }
     );
   }
 
   try {
-    const { blobs } = await list({ prefix: CONTENT_PATH, limit: 1 });
-    const match = blobs.find((b) => b.pathname === CONTENT_PATH);
-    if (!match) {
-      return NextResponse.json({ ok: true, skipped: true, reason: "No site-content.json found." });
-    }
-
-    const res = await fetch(`${match.url}?t=${Date.now()}`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
+    const snapshotPath = BACKUP_PREFIX + new Date().toISOString().slice(0, 10) + ".json";
+    const result = await transaction(async client => {
+      const saved = await client.query(
+        `INSERT INTO elite_private.documents(key,data) SELECT $1,data FROM elite_private.documents WHERE key=$2
+         ON CONFLICT(key) DO UPDATE SET data=excluded.data, updated_at=now()
+         RETURNING octet_length(data::text) AS bytes`, [snapshotPath, CONTENT_PATH]);
+      const hubPath = snapshotPath.replace("site-content-", "student-hub-");
+      const hub = await client.query(
+        `INSERT INTO elite_private.documents(key,data) SELECT $1,data FROM elite_private.documents WHERE key=$2
+         ON CONFLICT(key) DO UPDATE SET data=excluded.data, updated_at=now()
+         RETURNING octet_length(data::text) AS bytes`, [hubPath, boardKey]);
+      if (!saved.rowCount && !hub.rowCount) return null;
+      const removed = await client.query(
+        `DELETE FROM elite_private.documents WHERE key IN
+         (SELECT key FROM elite_private.documents WHERE key LIKE $1 ORDER BY key DESC OFFSET $2)`,
+        [BACKUP_PREFIX + "%", MAX_BACKUPS_TO_KEEP]);
+      const oldHub = await client.query(
+        `DELETE FROM elite_private.documents WHERE key IN
+         (SELECT key FROM elite_private.documents WHERE key LIKE $1 ORDER BY key DESC OFFSET $2)`,
+        ["backups/student-hub-%", MAX_BACKUPS_TO_KEEP]);
+      return { bytes: (saved.rows[0]?.bytes ?? 0) + (hub.rows[0]?.bytes ?? 0),
+        pruned: (removed.rowCount ?? 0) + (oldHub.rowCount ?? 0),
+        paths: [...(saved.rowCount ? [snapshotPath] : []), ...(hub.rowCount ? [hubPath] : [])] };
     });
-    if (!res.ok) {
-      throw new Error(`Failed to fetch content snapshot: HTTP ${res.status}`);
-    }
-    const rawJson = await res.text();
-
-    const dateStamp = new Date().toISOString().slice(0, 10);
-    const snapshotPath = `${BACKUP_PREFIX}${dateStamp}.json`;
-
-    await put(snapshotPath, rawJson, {
-      access: "public",
-      contentType: "application/json",
-      addRandomSuffix: false,
-      allowOverwrite: true,
-      cacheControlMaxAge: 0,
-    });
-
-    // Retain the latest 14 daily snapshots
-    const existing = await list({ prefix: BACKUP_PREFIX });
-    const sorted = [...existing.blobs].sort((a, b) =>
-      b.pathname.localeCompare(a.pathname)
-    );
-    const toDelete = sorted.slice(MAX_BACKUPS_TO_KEEP);
-    if (toDelete.length > 0) {
-      await Promise.all(toDelete.map((b) => del(b.url)));
-    }
-
+    if (!result) return NextResponse.json({ ok: true, skipped: true });
     logJson(
       "info",
       "backup_completed",
       {
-        snapshotPath,
-        bytes: rawJson.length,
-        retained: Math.min(sorted.length, MAX_BACKUPS_TO_KEEP),
-        pruned: toDelete.length,
+        snapshotPath: result.paths[0],
+        paths: result.paths,
+        bytes: result.bytes,
+        pruned: result.pruned,
       },
       requestId
     );
 
     return NextResponse.json({
       ok: true,
-      snapshotPath,
-      bytes: rawJson.length,
-      pruned: toDelete.length,
+      snapshotPath: result.paths[0],
+      paths: result.paths,
+      bytes: result.bytes,
+      pruned: result.pruned,
     });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Backup failed.";
+  } catch {
+    const message = "Backup failed.";
     logJson("error", "backup_failed", { message }, requestId);
     return NextResponse.json({ error: message }, { status: 500 });
   }

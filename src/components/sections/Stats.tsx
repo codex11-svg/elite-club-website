@@ -141,7 +141,7 @@ export default function Stats() {
         </div>
 
         {/* Interactive Lab Card */}
-        <AnimatePresence mode="wait">
+        <AnimatePresence initial={false} mode="wait">
           <motion.div
             key={current.id}
             initial={{ opacity: 0, y: 14 }}
@@ -222,14 +222,14 @@ export default function Stats() {
                   {current.logs.map((line, i) => (
                     <motion.div
                       key={`${current.id}-log-${i}`}
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
+                      initial={{ x: -10 }}
+                      animate={{ x: 0 }}
                       transition={{ delay: i * 0.12, duration: 0.25 }}
                       className={`leading-relaxed break-words ${
                         i === 0
                           ? "text-[#F2A900] font-bold"
                           : i === current.logs.length - 1
-                          ? "text-[#2E6FF2] font-bold"
+                          ? "text-[#8bbaff] font-bold"
                           : "text-[#F4F7FC]/85"
                       }`}
                     >

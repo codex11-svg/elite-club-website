@@ -8,6 +8,7 @@ export interface Event {
   type: string;
   description: string;
   registrationLink?: string;
+  clubRegistration?: boolean;
   image: string;
   spots?: number;
   capacity?: number;

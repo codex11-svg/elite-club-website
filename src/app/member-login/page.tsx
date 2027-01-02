@@ -2,11 +2,9 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { FaUserShield, FaEye, FaEyeSlash, FaArrowRight, FaLock } from "react-icons/fa";
 
 export default function MemberLoginPage() {
-  const router = useRouter();
   const [memberName, setMemberName] = useState("");
   const [password, setPassword] = useState("");
   const [showPwd, setShowPwd] = useState(false);
@@ -38,14 +36,10 @@ export default function MemberLoginPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/content", {
+      const res = await fetch("/api/auth/login", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-admin-key": cleanPwd,
-          "x-admin-user": cleanName,
-        },
-        body: JSON.stringify({ action: "authCheck" }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: cleanPwd, user: cleanName }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -55,8 +49,8 @@ export default function MemberLoginPage() {
       }
 
       try {
-        sessionStorage.setItem("elite_admin_key", cleanPwd);
-        sessionStorage.setItem("elite_admin_user", cleanName);
+        sessionStorage.removeItem("elite_admin_key");
+        sessionStorage.removeItem("elite_admin_user");
         if (rememberName) {
           localStorage.setItem("elite_saved_member_name", cleanName);
         } else {
@@ -66,7 +60,7 @@ export default function MemberLoginPage() {
         // ignore storage errors
       }
 
-      router.replace("/admin");
+      window.location.replace("/admin");
     } catch {
       setError("Network error. Please try again.");
       setLoading(false);
@@ -74,7 +68,7 @@ export default function MemberLoginPage() {
   };
 
   return (
-    <main className="min-h-[100dvh] w-full bg-[#F4F7FC] crav-grain flex items-center justify-center p-4">
+    <div className="min-h-[100dvh] w-full bg-[#F4F7FC] crav-grain flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white border-2 border-[#091529] rounded-3xl shadow-[8px_8px_0px_0px_#091529] p-7 sm:p-8">
         <div className="flex items-center gap-3 mb-6">
           <div className="w-12 h-12 rounded-2xl bg-[#1246B5] text-[#F2A900] border-2 border-[#091529] shadow-[3px_3px_0px_0px_#091529] flex items-center justify-center shrink-0">
@@ -92,10 +86,10 @@ export default function MemberLoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-extrabold uppercase tracking-wider text-[#091529] mb-1.5">
+            <label htmlFor="login-username" className="block text-xs font-extrabold uppercase tracking-wider text-[#091529] mb-1.5">
               Member Name or Email
             </label>
-            <input
+            <input id="login-username"
               type="text"
               value={memberName}
               onChange={(e) => setMemberName(e.target.value)}
@@ -107,11 +101,11 @@ export default function MemberLoginPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-extrabold uppercase tracking-wider text-[#091529] mb-1.5">
+            <label htmlFor="login-current-password" className="block text-xs font-extrabold uppercase tracking-wider text-[#091529] mb-1.5">
               Assigned Password
             </label>
             <div className="relative">
-              <input
+              <input id="login-current-password"
                 type={showPwd ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -124,7 +118,7 @@ export default function MemberLoginPage() {
                 type="button"
                 onClick={() => setShowPwd((v) => !v)}
                 aria-label={showPwd ? "Hide password" : "Show password"}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#43526B] hover:text-[#091529] cursor-pointer"
+                className="absolute right-0 top-1/2 -translate-y-1/2 grid size-11 place-items-center text-[#43526B] hover:text-[#091529] cursor-pointer"
               >
                 {showPwd ? <FaEyeSlash className="w-4 h-4" /> : <FaEye className="w-4 h-4" />}
               </button>
@@ -152,7 +146,7 @@ export default function MemberLoginPage() {
         </form>
 
         {error && (
-          <p className="mt-4 text-xs text-red-800 bg-red-50 border-2 border-red-600 rounded-xl px-3.5 py-2.5 font-semibold">
+          <p role="alert" className="mt-4 text-xs text-red-800 bg-red-50 border-2 border-red-600 rounded-xl px-3.5 py-2.5 font-semibold">
             {error}
           </p>
         )}
@@ -166,6 +160,6 @@ export default function MemberLoginPage() {
           </Link>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

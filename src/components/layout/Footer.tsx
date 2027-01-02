@@ -1,5 +1,6 @@
 "use client";
 
+import { sections, collections } from "@/lib/discover";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -16,11 +17,10 @@ const footerLinks = {
     { label: "Faculty", href: "/faculty" },
     { label: "Media", href: "/media" },
   ],
-  Generations: [
-    { label: "Gen-2 · Current", href: "/team" },
-    { label: "Gen-1 · 2025–26", href: "/team" },
-    { label: "Gen-0 · Founders", href: "/team" },
-    { label: "Join The Club", href: "/join" },
+  Discover: [
+    ...collections.map(key => ({label: sections[key].name, href: "/" + key})),
+    {label:"My dashboard", href:"/join?dashboard=1"},
+    {label:"Join the club", href:"/join"},
   ],
 };
 
@@ -57,7 +57,7 @@ export default function Footer() {
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-[#13274A] border-2 border-[#F4F7FC]/20 text-[#F4F7FC] hover:bg-[#1246B5] hover:border-[#F2A900] transition-all hover:-translate-y-0.5 text-xs font-bold"
-              aria-label="Instagram"
+              aria-label={`Instagram ${siteInfo.instagramHandle}`}
             >
               <FaInstagram className="w-4 h-4 text-[#F2A900]" />
               {siteInfo.instagramHandle}
@@ -67,7 +67,7 @@ export default function Footer() {
           {/* Links */}
           {Object.entries(footerLinks).map(([title, links]) => (
             <div key={title} className="lg:col-span-2">
-              <h3 className="font-display text-2xl tracking-wide text-[#F2A900] mb-4">{title}</h3>
+              <h2 className="font-display text-2xl tracking-wide text-[#F2A900] mb-4">{title}</h2>
               <ul className="space-y-2.5">
                 {links.filter((link) => (link.href !== "/events" || sitePages.showEvents !== false) && (link.href !== "/team" || sitePages.showTeam !== false) && (link.href !== "/faculty" || sitePages.showFaculty !== false) && (link.href !== "/media" || sitePages.showMedia !== false)).map((link) => (
                   <li key={link.label}>
@@ -85,7 +85,7 @@ export default function Footer() {
 
           {/* Campus Contact */}
           <div className="lg:col-span-3 space-y-3">
-            <h3 className="font-display text-2xl tracking-wide text-[#F2A900] mb-4">Campus</h3>
+            <h2 className="font-display text-2xl tracking-wide text-[#F2A900] mb-4">Campus</h2>
             <p className="flex items-start gap-2.5 text-xs text-[#F4F7FC]/75 leading-relaxed">
               <FaMapMarkerAlt className="w-3.5 h-3.5 text-[#2E6FF2] mt-0.5 shrink-0" />
               {siteInfo.address}
@@ -136,9 +136,9 @@ export default function Footer() {
             <span className="inline-block text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#091529]/75 mb-0.5">
               Website by
             </span>
-            <h4 className="font-display text-4xl sm:text-5xl text-[#091529] leading-none tracking-wide">
+            <h3 className="font-display text-4xl sm:text-5xl text-[#091529] leading-none tracking-wide">
               Nihal Mujawar
-            </h4>
+            </h3>
             <p className="text-xs font-bold text-[#091529]/85 mt-1">
               3rd Year ECS Student · AIKTC, New Panvel
             </p>

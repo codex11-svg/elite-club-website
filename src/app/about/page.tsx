@@ -200,7 +200,7 @@ export default function AboutPage() {
                 return (
                   <button
                     key={pillar.id}
-                    onClick={() => setActivePillar(pillar.id)}
+                    aria-pressed={activePillar === pillar.id} onClick={() => setActivePillar(pillar.id)}
                     className={`crav-sticker-sm px-4 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider cursor-pointer ${
                       isActive ? pillar.accent : "bg-[#F4F7FC] text-[#091529]"
                     }`}

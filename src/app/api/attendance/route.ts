@@ -6,9 +6,11 @@ import {
 } from "@/lib/attendance";
 import {
   authorizeAdminRequest,
-  hasBlobConfig,
+
   readContentForAuth,
 } from "@/lib/serverAuth";
+
+import { hasPrivateStore } from "@/lib/privateStore";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +44,7 @@ export async function GET(req: NextRequest) {
   }
 
   return NextResponse.json(
-    { records, total: records.length, blobConfigured: hasBlobConfig() },
+    { records, total: records.length, blobConfigured: hasPrivateStore() },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
@@ -60,9 +62,9 @@ export async function DELETE(req: NextRequest) {
     );
   }
 
-  if (!hasBlobConfig()) {
+  if (!hasPrivateStore()) {
     return NextResponse.json(
-      { error: "Vercel Blob is not connected." },
+      { error: "Private database is not connected." },
       { status: 503 }
     );
   }

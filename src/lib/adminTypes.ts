@@ -88,6 +88,7 @@ export type RolePermissionKey =
   | "maintenance";
 
 export interface AdminUserRecord {
+  sessionVersion?: number;
   id: string;
   name: string;
   email?: string;
@@ -108,6 +109,7 @@ export interface AdminUserRecord {
 export type PublicAdminUser = Omit<AdminUserRecord, "salt" | "passwordHash">;
 
 export interface AuthSessionInfo {
+  sessionVersion?: number;
   isOwner: boolean;
   id: string;
   name: string;

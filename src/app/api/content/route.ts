@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
-import { list, put } from "@vercel/blob";
+import { sitePayload, stripSensitive, allowedSections as ALLOWED_SECTIONS } from "@/lib/sitePayload";
+import { validSection } from "@/lib/cmsValidation";
+import { defaultFaculty } from "@/lib/defaultFaculty";
+import { events, teamMembers, faqs, sponsors, features, techStack } from "@/lib/data";
+import { isDeepStrictEqual } from "node:util";
+import { database, hasPrivateStore, readDocument } from "@/lib/privateStore";
 import type { Event, TeamMember, FAQ, Sponsor } from "@/types";
 
 const CONTENT_PATH = "meta/site-content.json";
 
-import { authorizeAdminRequest, hasBlobConfig as serverHasBlobConfig, hashSecret } from "@/lib/serverAuth";
-import { recordAttendanceCheckIn } from "@/lib/attendance";
+import { authorizeAdminRequest, hashSecret } from "@/lib/serverAuth";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { logJson, makeRequestId } from "@/lib/logger";
 import type {
@@ -18,21 +22,6 @@ import type {
   SiteContentData,
 } from "@/lib/adminTypes";
 
-const ALLOWED_SECTIONS = new Set([
-  "events",
-  "teamMembers",
-  "faculty",
-  "mediaGallery",
-  "faqs",
-  "sponsors",
-  "features",
-  "techStack",
-  "siteInfo",
-  "sitePages",
-  "announcement",
-  "maintenance",
-]);
-
 function sanitizePublicUser(u: AdminUserRecord): PublicAdminUser {
   const { salt: _s, passwordHash: _p, ...rest } = u;
   void _s;
@@ -40,34 +29,27 @@ function sanitizePublicUser(u: AdminUserRecord): PublicAdminUser {
   return rest;
 }
 
-function stripSensitive(data: SiteContentData): SiteContentData {
-  const { adminUsers: _hidden, ...pub } = data;
-  void _hidden;
-  return pub;
-}
-
 async function readContent(): Promise<SiteContentData> {
-  if (!serverHasBlobConfig()) return {};
-
-  const { blobs } = await list({ prefix: CONTENT_PATH, limit: 1 });
-  const match = blobs.find((b) => b.pathname === CONTENT_PATH);
-  if (!match) return {};
-
-  const res = await fetch(`${match.url}?t=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
-  if (!res.ok) return {};
-
-  const data = (await res.json()) as SiteContentData;
-  return data && typeof data === "object" ? data : {};
+  return readDocument<SiteContentData>(CONTENT_PATH, {});
 }
 
-async function writeContent(content: SiteContentData): Promise<void> {
-  await put(CONTENT_PATH, JSON.stringify(content, null, 2), {
-    access: "public",
-    contentType: "application/json",
-    addRandomSuffix: false,
-    allowOverwrite: true,
-    cacheControlMaxAge: 0,
-  });
+async function writeContent(previous: SiteContentData, content: SiteContentData) {
+  const { rowCount } = await database().query(
+    `INSERT INTO elite_private.documents(key,data) VALUES ($1,$2)
+     ON CONFLICT(key) DO UPDATE SET data=excluded.data, updated_at=now()
+     WHERE documents.data=$3::jsonb`,
+    [CONTENT_PATH, JSON.stringify(content), JSON.stringify(previous)]);
+  return rowCount === 1;
+}
+
+function conflict() {
+  return NextResponse.json({error: "The content changed during this save. Refresh before retrying."}, {status:409});
+}
+
+function editorContent(content: SiteContentData, session: AuthSessionInfo) {
+  const result = stripSensitive(content);
+  if (!session.isOwner) delete result.activityLog;
+  return result;
 }
 
 function appendLog(
@@ -89,17 +71,17 @@ function appendLog(
   return [entry, ...prev].slice(0, 100);
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const content = await readContent();
-    return NextResponse.json(stripSensitive(content), {
-      headers: { "Cache-Control": "no-store, max-age=0" },
+    const editor = req.nextUrl.searchParams.has("editor");
+    const auth = editor ? authorizeAdminRequest(req, await readContent()) : null;
+    if (auth && !auth.ok) return NextResponse.json({error: "Sign in to edit."}, {status: auth.status});
+    const payload = await sitePayload(auth?.session);
+    return NextResponse.json(req.nextUrl.searchParams.has("merged") ? payload : payload.content, {
+      headers: { "Cache-Control": "private, no-store" },
     });
   } catch {
-    return NextResponse.json(
-      {},
-      { headers: { "Cache-Control": "no-store, max-age=0" } }
-    );
+    return NextResponse.json({error:"Content temporarily unavailable."}, {status:503});
   }
 }
 
@@ -118,7 +100,7 @@ export async function POST(req: NextRequest) {
   try {
     current = await readContent();
   } catch {
-    current = {};
+    return NextResponse.json({ error: "Content unavailable." }, { status: 503 });
   }
 
   const auth = authorizeAdminRequest(req, current);
@@ -150,25 +132,7 @@ export async function POST(req: NextRequest) {
       userId?: string;
     };
 
-    // Auth verification endpoint for login screen (also transparently migrates legacy SHA-256 hashes to scrypt)
     if (body?.action === "authCheck") {
-      if (auth.rehashUser && serverHasBlobConfig() && Array.isArray(current.adminUsers)) {
-        try {
-          const newSalt = crypto.randomBytes(16).toString("hex");
-          const newHash = hashSecret(auth.rehashUser.password, newSalt);
-          const upgraded = current.adminUsers.map((u) =>
-            u.id === auth.rehashUser!.id ? { ...u, salt: newSalt, passwordHash: newHash } : u
-          );
-          await writeContent({ ...current, adminUsers: upgraded });
-          logJson("info", "password_rehashed_to_scrypt", { userId: auth.rehashUser.id }, requestId);
-        } catch (err) {
-          logJson("error", "password_rehash_failed", { message: err instanceof Error ? err.message : "unknown" }, requestId);
-        }
-      }
-      await recordAttendanceCheckIn(
-        session,
-        session.isOwner ? "admin-login" : "member-login"
-      );
       return NextResponse.json({
         ok: true,
         session,
@@ -178,9 +142,9 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (!serverHasBlobConfig()) {
+    if (!hasPrivateStore()) {
       return NextResponse.json(
-        { error: "Vercel Blob is not connected. Connect a Blob store under Storage." },
+        { error: "Private database is not connected." },
         { status: 503 }
       );
     }
@@ -205,8 +169,15 @@ export async function POST(req: NextRequest) {
         ? listUsers.findIndex((u) => u.id === incoming.id)
         : -1;
 
+      if (incoming.id && existingIdx < 0) return conflict();
+      if (incoming.password?.trim() && incoming.password.trim().length < 6) {
+        return NextResponse.json({error:"Password must be at least 6 characters."}, {status:400});
+      }
       if (existingIdx >= 0) {
         const prev = listUsers[existingIdx];
+        if (!prev.passwordHash && incoming.active && !incoming.password?.trim()) {
+          return NextResponse.json({error:"Set a new password before reactivating this imported account."}, {status:400});
+        }
         const nextSalt = incoming.password?.trim()
           ? crypto.randomBytes(16).toString("hex")
           : prev.salt;
@@ -218,6 +189,7 @@ export async function POST(req: NextRequest) {
           name: incoming.name?.trim() || prev.name,
           email: incoming.email?.trim() ?? prev.email,
           roleLabel: incoming.roleLabel?.trim() || prev.roleLabel,
+          sessionVersion: (prev.sessionVersion ?? 0) + (incoming.password?.trim() || incoming.active === false ? 1 : 0),
           salt: nextSalt,
           passwordHash: nextHash,
           allowedSections: Array.isArray(incoming.allowedSections)
@@ -272,11 +244,11 @@ export async function POST(req: NextRequest) {
           session
         ),
       };
-      await writeContent(next);
+      if (!await writeContent(current, next)) return conflict();
       return NextResponse.json({
         saved: true,
         users: listUsers.map(sanitizePublicUser),
-        content: stripSensitive(next),
+        content: editorContent(next, session),
       });
     }
 
@@ -290,11 +262,11 @@ export async function POST(req: NextRequest) {
         adminUsers: listUsers,
         activityLog: appendLog(current, "Revoked member role access", "roles", session),
       };
-      await writeContent(next);
+      if (!await writeContent(current, next)) return conflict();
       return NextResponse.json({
         saved: true,
         users: listUsers.map(sanitizePublicUser),
-        content: stripSensitive(next),
+        content: editorContent(next, session),
       });
     }
 
@@ -302,17 +274,17 @@ export async function POST(req: NextRequest) {
       if (!session.isOwner) {
         return NextResponse.json({ error: "Only the Owner can pause all roles." }, { status: 403 });
       }
-      const listUsers = (current.adminUsers || []).map((u) => ({ ...u, active: false }));
+      const listUsers = (current.adminUsers || []).map((u) => ({ ...u, active: false, sessionVersion: (u.sessionVersion ?? 0) + 1 }));
       const next: SiteContentData = {
         ...current,
         adminUsers: listUsers,
         activityLog: appendLog(current, "Paused all non-owner role accounts", "roles", session),
       };
-      await writeContent(next);
+      if (!await writeContent(current, next)) return conflict();
       return NextResponse.json({
         saved: true,
         users: listUsers.map(sanitizePublicUser),
-        content: stripSensitive(next),
+        content: editorContent(next, session),
       });
     }
 
@@ -321,8 +293,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Only the Owner can clear activity logs." }, { status: 403 });
       }
       const next: SiteContentData = { ...current, activityLog: [] };
-      await writeContent(next);
-      return NextResponse.json({ saved: true, content: stripSensitive(next) });
+      if (!await writeContent(current, next)) return conflict();
+      return NextResponse.json({ saved: true, content: editorContent(next, session) });
     }
 
     if (body?.action === "import" && body?.data && typeof body.data === "object") {
@@ -335,6 +307,9 @@ export async function POST(req: NextRequest) {
 
       for (const key of ALLOWED_SECTIONS) {
         if (key in incoming && incoming[key] !== undefined) {
+          if (!validSection(key, incoming[key])) {
+            return NextResponse.json({error: `Invalid ${key} in backup. Nothing was restored.`}, {status:400});
+          }
           (next as Record<string, unknown>)[key] = incoming[key];
           importedCount++;
         }
@@ -354,8 +329,8 @@ export async function POST(req: NextRequest) {
         session
       );
 
-      await writeContent(next);
-      return NextResponse.json({ saved: true, importedCount, content: stripSensitive(next) });
+      if (!await writeContent(current, next)) return conflict();
+      return NextResponse.json({ saved: true, importedCount, content: editorContent(next, session) });
     }
 
     // Standard section save
@@ -378,6 +353,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (!validSection(section, body.data)) {
+      return NextResponse.json({error: `Invalid data in ${section}. Check required fields and duplicate IDs.`}, {status:400});
+    }
+    const defaults: Record<string, unknown[]> = {events, teamMembers, faculty: defaultFaculty, faqs, sponsors, features, techStack};
+    const oldRows = (current as Record<string, unknown>)[section] ?? defaults[section];
+    if (!session.isOwner && !session.canDelete && Array.isArray(oldRows) && Array.isArray(body.data)) {
+      const ids = new Set(body.data.map(row => row.id));
+      if (body.data.length < oldRows.length || oldRows.some(row => row.id !== undefined && !ids.has(row.id))) {
+        return NextResponse.json({error:"This role cannot delete entries."}, {status:403});
+      }
+    }
     let payload = body.data;
     if (section === "announcement" && body.data && typeof body.data === "object") {
       const incomingBanner = body.data as Record<string, unknown>;
@@ -437,12 +423,12 @@ export async function POST(req: NextRequest) {
 
     // Enforce draft-only guardrail for restricted events editors
     if (section === "events" && !session.isOwner && session.draftOnly && Array.isArray(payload)) {
-      const prevEvents = Array.isArray(current.events) ? current.events : [];
+      const prevEvents = current.events ?? events;
       const prevMap = new Map(prevEvents.map((e) => [e.id, e]));
       payload = (payload as Event[]).map((ev) => {
         const old = prevMap.get(ev.id);
         if (!old) return { ...ev, isDraft: true };
-        const changed = JSON.stringify(old) !== JSON.stringify(ev);
+        const changed = !isDeepStrictEqual(old, ev);
         return changed ? { ...ev, isDraft: true } : ev;
       });
     }
@@ -453,9 +439,9 @@ export async function POST(req: NextRequest) {
       adminUsers: nextUsers,
       activityLog: appendLog(current, body.logNote || `Updated ${section}`, section, session),
     };
-    await writeContent(next);
+    if (!await writeContent(current, next)) return conflict();
 
-    return NextResponse.json({ saved: true, section, content: stripSensitive(next) });
+    return NextResponse.json({ saved: true, section, content: editorContent(next, session) });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to save content.";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -467,7 +453,7 @@ export async function DELETE(req: NextRequest) {
   try {
     current = await readContent();
   } catch {
-    current = {};
+    return NextResponse.json({ error: "Content unavailable." }, { status: 503 });
   }
 
   const auth = authorizeAdminRequest(req, current);
@@ -483,9 +469,9 @@ export async function DELETE(req: NextRequest) {
     );
   }
 
-  if (!serverHasBlobConfig()) {
+  if (!hasPrivateStore()) {
     return NextResponse.json(
-      { error: "Vercel Blob is not connected. Connect a Blob store under Storage." },
+      { error: "Private database is not connected." },
       { status: 503 }
     );
   }
@@ -504,12 +490,15 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
+    if (!session.isOwner && session.draftOnly && section === "events") {
+      return NextResponse.json({error:"Draft-only editors cannot reset published events."}, {status:403});
+    }
     const next: SiteContentData = { ...current };
     delete next[section as keyof SiteContentData];
     next.activityLog = appendLog(current, `Reset ${section} to defaults`, section, session);
-    await writeContent(next);
+    if (!await writeContent(current, next)) return conflict();
 
-    return NextResponse.json({ reset: true, section, content: stripSensitive(next) });
+    return NextResponse.json({ reset: true, section, content: editorContent(next, session) });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to reset section.";
     return NextResponse.json({ error: message }, { status: 500 });

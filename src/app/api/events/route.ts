@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { list, put } from "@vercel/blob";
+import { hasPrivateStore, readDocument, writeDocument } from "@/lib/privateStore";
 import {
   authorizeAdminRequest,
-  hasBlobConfig,
   readContentForAuth,
 } from "@/lib/serverAuth";
 import type { Event } from "@/types";
@@ -10,34 +9,18 @@ import type { Event } from "@/types";
 const EVENTS_PATH = "meta/events.json";
 
 async function readCustomEvents(): Promise<Event[]> {
-  if (!hasBlobConfig()) return [];
-
-  const { blobs } = await list({ prefix: EVENTS_PATH, limit: 1 });
-  const match = blobs.find((b) => b.pathname === EVENTS_PATH);
-  if (!match) return [];
-
-  const res = await fetch(`${match.url}?t=${Date.now()}`, { cache: "no-store" });
-  if (!res.ok) return [];
-
-  const data = (await res.json()) as { events?: Event[] };
-  return Array.isArray(data?.events) ? data.events : [];
+  return (await readDocument<{ events: Event[] }>(EVENTS_PATH, { events: [] })).events;
 }
 
 async function writeCustomEvents(events: Event[]): Promise<void> {
-  await put(EVENTS_PATH, JSON.stringify({ events }, null, 2), {
-    access: "public",
-    contentType: "application/json",
-    addRandomSuffix: false,
-    allowOverwrite: true,
-    cacheControlMaxAge: 0,
-  });
+  await writeDocument(EVENTS_PATH, { events });
 }
 
 export async function GET() {
   try {
     const events = await readCustomEvents();
     return NextResponse.json(
-      { events },
+      { events: events.filter(event => !event.isDraft) },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
   } catch {
@@ -59,9 +42,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Your role does not have permission to modify events." }, { status: 403 });
   }
 
-  if (!hasBlobConfig()) {
+  if (!hasPrivateStore()) {
     return NextResponse.json(
-      { error: "Vercel Blob is not connected. Connect a Blob store under Storage." },
+      { error: "Private database is not connected." },
       { status: 503 }
     );
   }
@@ -136,9 +119,9 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Your role does not have permission to modify events." }, { status: 403 });
   }
 
-  if (!hasBlobConfig()) {
+  if (!hasPrivateStore()) {
     return NextResponse.json(
-      { error: "Vercel Blob is not connected. Connect a Blob store under Storage." },
+      { error: "Private database is not connected." },
       { status: 503 }
     );
   }

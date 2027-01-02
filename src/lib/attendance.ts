@@ -1,7 +1,6 @@
 import crypto from "crypto";
-import { list, put } from "@vercel/blob";
+import { hasPrivateStore, readDocument, writeDocument } from "@/lib/privateStore";
 import type { AuthSessionInfo } from "@/lib/adminTypes";
-import { hasBlobConfig } from "@/lib/serverAuth";
 
 export const ATTENDANCE_PATH = "meta/attendance-log.json";
 const MAX_ATTENDANCE_RECORDS = 2000;
@@ -55,38 +54,18 @@ export function formatIstDateTime(iso: string): { date: string; time: string } {
 }
 
 export async function readAttendanceLog(): Promise<AttendanceRecord[]> {
-  if (!hasBlobConfig()) return [];
-  try {
-    const { blobs } = await list({ prefix: ATTENDANCE_PATH, limit: 1 });
-    const match = blobs.find((b: { pathname: string; url: string }) => b.pathname === ATTENDANCE_PATH);
-    if (!match) return [];
-    const res = await fetch(`${match.url}?t=${Date.now()}`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return [];
-    const data = (await res.json()) as unknown;
-    return Array.isArray(data) ? (data as AttendanceRecord[]) : [];
-  } catch {
-    return [];
-  }
+  return readDocument<AttendanceRecord[]>(ATTENDANCE_PATH, []);
 }
 
 async function writeAttendanceLog(records: AttendanceRecord[]): Promise<void> {
-  await put(ATTENDANCE_PATH, JSON.stringify(records, null, 2), {
-    access: "public",
-    contentType: "application/json",
-    addRandomSuffix: false,
-    allowOverwrite: true,
-    cacheControlMaxAge: 0,
-  });
+  await writeDocument(ATTENDANCE_PATH, records);
 }
 
 export async function recordAttendanceCheckIn(
   session: AuthSessionInfo,
   source: AttendanceRecord["source"]
 ): Promise<AttendanceRecord | null> {
-  if (!hasBlobConfig()) return null;
+  if (!hasPrivateStore()) return null;
   try {
     const existing = await readAttendanceLog();
     const now = new Date();
@@ -120,7 +99,7 @@ export async function recordAttendanceCheckIn(
 }
 
 export async function clearAttendanceLog(): Promise<void> {
-  if (!hasBlobConfig()) return;
+  if (!hasPrivateStore()) return;
   await writeAttendanceLog([]);
 }
 

@@ -1,7 +1,5 @@
 import { ImageResponse } from "next/og";
 
-export const runtime = "edge";
-
 export const alt = "The Elite Club — Dept. of Electronics & Computer Science, AIKTC";
 export const size = {
   width: 1200,

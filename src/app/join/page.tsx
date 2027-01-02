@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   FaArrowRight,
@@ -17,7 +17,7 @@ import {
   FaIdCard,
 } from "react-icons/fa";
 import { quizQuestions, domainResults } from "@/lib/data";
-import BuilderPass from "@/components/ui/BuilderPass";
+import BuildMyPass from "@/components/sections/BuildMyPass";
 
 const domainIcons: Record<string, React.ElementType> = {
   code: FaCode,
@@ -41,6 +41,12 @@ function shuffleArray<T>(array: T[]): T[] {
 export default function JoinPage() {
   const [mode, setMode] = useState<"pass" | "quiz">("pass");
   const [matchedDomain, setMatchedDomain] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("quiz")) return;
+    const timer = setTimeout(() => setMode("quiz"), 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   const [quizSeed, setQuizSeed] = useState(0);
   const shuffledQuestions = useMemo(
@@ -129,16 +135,15 @@ export default function JoinPage() {
             JOIN <span className="text-[#1246B5]">ELITE CLUB</span>
           </h1>
           <p className="text-[#43526B] max-w-2xl mx-auto text-sm sm:text-base font-medium">
-            Create your custom 3D-tilt{" "}
-            <span className="font-bold text-[#1246B5]">Elite Builder Pass</span> and apply in one
-            click — or take the quick 5-question quiz first to find your best ECS track.
+            Find your ECS track with a five-question quiz, create a Builder Pass or look up a saved pass.
+            Apply online and use your private code to check membership, events and certificates.
           </p>
         </motion.div>
 
         {/* Mode Switcher Tabs */}
         <div className="flex flex-wrap items-center justify-center gap-3 mb-10">
           <button
-            onClick={() => setMode("pass")}
+            aria-pressed={mode === "pass"} onClick={() => setMode("pass")}
             className={`crav-sticker-sm inline-flex items-center gap-2.5 px-6 py-3 rounded-full text-xs font-extrabold uppercase tracking-wider cursor-pointer ${
               mode === "pass"
                 ? "bg-[#1246B5] text-[#F4F7FC]"
@@ -149,7 +154,7 @@ export default function JoinPage() {
             Create My Builder Pass
           </button>
           <button
-            onClick={() => setMode("quiz")}
+            aria-pressed={mode === "quiz"} onClick={() => setMode("quiz")}
             className={`crav-sticker-sm inline-flex items-center gap-2.5 px-6 py-3 rounded-full text-xs font-extrabold uppercase tracking-wider cursor-pointer ${
               mode === "quiz"
                 ? "bg-[#F2A900] text-[#091529]"
@@ -170,7 +175,7 @@ export default function JoinPage() {
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.25 }}
             >
-              <BuilderPass defaultDomain={matchedDomain} />
+              <BuildMyPass defaultTrack={matchedDomain} />
             </motion.div>
           ) : (
             <motion.div
@@ -208,7 +213,7 @@ export default function JoinPage() {
                       exit={{ opacity: 0, x: -24 }}
                       transition={{ duration: 0.25 }}
                     >
-                      <h2 className="font-display text-3xl sm:text-4xl text-[#091529] uppercase leading-tight mb-6">
+                      <h2 aria-live="polite" className="font-display text-3xl sm:text-4xl text-[#091529] uppercase leading-tight mb-6">
                         {shuffledQuestions[currentQ].question}
                       </h2>
 
@@ -218,7 +223,7 @@ export default function JoinPage() {
                           return (
                             <button
                               key={index}
-                              onClick={() => handleOptionSelect(index)}
+                              aria-pressed={isSelected} onClick={() => handleOptionSelect(index)}
                               className={`w-full text-left p-4 rounded-2xl border-2 transition-all duration-200 cursor-pointer ${
                                 isSelected
                                   ? "border-[#091529] bg-[#1246B5] text-[#F4F7FC] shadow-[4px_4px_0px_0px_#091529] -translate-x-0.5 -translate-y-0.5"
@@ -332,7 +337,7 @@ export default function JoinPage() {
                             className="crav-sticker-sm inline-flex items-center gap-2 px-8 py-4 rounded-full bg-[#1246B5] text-[#F4F7FC] text-sm font-extrabold uppercase tracking-wider cursor-pointer"
                           >
                             <FaIdCard className="w-4 h-4" />
-                            Claim My {topDomain.name} Pass
+                            Use {topDomain.name} on my pass
                           </button>
                           <button
                             onClick={handleRetake}

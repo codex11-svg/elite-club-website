@@ -30,6 +30,7 @@ export default function FAQ() {
                 className="crav-sticker-sm rounded-2xl bg-[#FFFFFF] overflow-hidden"
               >
                 <button
+                  aria-expanded={isOpen}
                   onClick={() => setOpenIndex(isOpen ? null : idx)}
                   className="w-full px-6 py-4 flex items-center justify-between gap-4 text-left cursor-pointer"
                 >

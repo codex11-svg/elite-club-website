@@ -1,5 +1,7 @@
 "use client";
 
+import DialogLayer from "@/components/ui/DialogLayer";
+
 import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
@@ -77,7 +79,7 @@ export default function MediaPage() {
 
   if (sitePages.showMedia === false) {
     return (
-      <main className="min-h-[100dvh] crav-grain bg-[#F4F7FC] pt-32 pb-20 px-4">
+      <div className="min-h-[100dvh] crav-grain bg-[#F4F7FC] pt-32 pb-20 px-4">
         <div className="max-w-xl mx-auto bg-white border-2 border-[#091529] rounded-3xl shadow-[6px_6px_0px_0px_#091529] p-8 text-center">
           <h1 className="font-display text-4xl uppercase text-[#091529]">Media Section Hidden</h1>
           <p className="text-sm text-[#43526B] mt-2">
@@ -90,12 +92,12 @@ export default function MediaPage() {
             <FaArrowLeft className="w-3 h-3" /> Back Home
           </Link>
         </div>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="min-h-[100dvh] crav-grain bg-[#F4F7FC] pt-28 sm:pt-32 pb-24 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-[100dvh] crav-grain bg-[#F4F7FC] pt-28 sm:pt-32 pb-24 px-4 sm:px-6 lg:px-8">
       <div className="max-w-7xl mx-auto space-y-10">
         {/* Hero */}
         <motion.section
@@ -124,7 +126,7 @@ export default function MediaPage() {
               const active = category === cat;
               return (
                 <button
-                  key={cat}
+                  key={cat} aria-pressed={active}
                   type="button"
                   onClick={() => {
                     setCategory(cat);
@@ -142,7 +144,7 @@ export default function MediaPage() {
             })}
             {hasFeatured && (
               <button
-                type="button"
+                type="button" aria-pressed={featuredOnly}
                 onClick={() => {
                   setFeaturedOnly((v) => !v);
                   setActiveIndex(null);
@@ -161,7 +163,7 @@ export default function MediaPage() {
           <div className="relative w-full lg:w-72">
             <FaSearch className="w-3.5 h-3.5 text-[#43526B] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
-              type="text"
+              type="search" aria-label="Search photos"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -214,8 +216,7 @@ export default function MediaPage() {
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.94 }}
                   transition={{ duration: 0.25 }}
-                  onClick={() => setActiveIndex(idx)}
-                  className="group bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] hover:-translate-y-1 transition-transform overflow-hidden cursor-pointer flex flex-col"
+                  className="group relative bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] hover:-translate-y-1 transition-transform overflow-hidden cursor-pointer flex flex-col"
                 >
                   <div className="relative aspect-[4/3] bg-[#E4ECFA] overflow-hidden border-b-2 border-[#091529]">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -240,7 +241,8 @@ export default function MediaPage() {
                   <div className="p-4 flex-1 flex flex-col justify-between gap-2">
                     <div>
                       <h2 className="font-display text-2xl uppercase leading-tight text-[#091529]">
-                        {item.title}
+                        <button type="button" className="text-left cursor-pointer after:absolute after:inset-0" aria-label={`Open photo ${item.title}`}
+                          onClick={() => setActiveIndex(idx)}>{item.title}</button>
                       </h2>
                       {item.caption && (
                         <p className="text-xs text-[#43526B] mt-1 line-clamp-2">{item.caption}</p>
@@ -263,13 +265,7 @@ export default function MediaPage() {
       {/* Lightbox */}
       <AnimatePresence>
         {activeItem && activeIndex !== null && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setActiveIndex(null)}
-            className="fixed inset-0 z-50 bg-[#091529]/90 backdrop-blur-sm flex items-center justify-center p-4"
-          >
+          <DialogLayer label="Photo viewer" close={() => setActiveIndex(null)} className="fixed inset-0 z-50 bg-[#091529]/90 backdrop-blur-sm flex items-center justify-center p-4">
             <motion.div
               initial={{ scale: 0.92, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
@@ -339,9 +335,9 @@ export default function MediaPage() {
                 </span>
               </div>
             </motion.div>
-          </motion.div>
+          </DialogLayer>
         )}
       </AnimatePresence>
-    </main>
+    </div>
   );
 }

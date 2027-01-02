@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { AuthSessionInfo } from "@/lib/adminTypes";
+import { readDocument } from "@/lib/privateStore";
+import { readBoard } from "@/lib/discoverStore";
 import { put, list, del } from "@vercel/blob";
 import {
   authorizeAdminRequest,
@@ -8,7 +11,14 @@ import {
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { logJson, makeRequestId } from "@/lib/logger";
 
-const ALLOWED_CATEGORIES = new Set(["events", "team", "faculty", "showcase"]);
+const folderPermissions = {
+  events: "events", team: "teamMembers", faculty: "faculty", showcase: "mediaGallery",
+} as const;
+
+function canAccessFolder(category: string, session: AuthSessionInfo) {
+  return session.isOwner || session.allowedSections.includes("media") ||
+    session.allowedSections.includes(folderPermissions[category as keyof typeof folderPermissions]);
+}
 const ALLOWED_MIME_TYPES = new Set([
   "image/jpeg",
   "image/png",
@@ -56,10 +66,11 @@ export async function GET(req: NextRequest) {
   }
 
   const category = req.nextUrl.searchParams.get("category") || "events";
-  if (!ALLOWED_CATEGORIES.has(category)) {
+  if (!Object.hasOwn(folderPermissions, category)) {
     return NextResponse.json({ error: "Invalid category." }, { status: 400 });
   }
 
+  if (!canAccessFolder(category, auth.session)) return NextResponse.json({error:"Folder access denied."}, {status:403});
   const requestId = makeRequestId(req.headers.get("x-request-id"));
   const rawLimit = Number(req.nextUrl.searchParams.get("limit") || "50");
   const rawOffset = Number(req.nextUrl.searchParams.get("offset") || "0");
@@ -67,6 +78,14 @@ export async function GET(req: NextRequest) {
   const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.trunc(rawOffset)) : 0;
 
   try {
+    if (req.nextUrl.searchParams.get("paging") === "cursor") {
+      const cursor = req.nextUrl.searchParams.get("cursor") || undefined;
+      const result = await list({ prefix: `${category}/`, cursor, limit });
+      return NextResponse.json({
+        blobs: result.blobs.map(({ url, pathname, size, uploadedAt }) => ({url, pathname, size, uploadedAt})),
+        cursor: result.hasMore ? result.cursor : null,
+      }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const { blobs } = await list({ prefix: `${category}/` });
     const sorted = blobs
       .map((blob) => ({
@@ -139,11 +158,12 @@ export async function POST(req: NextRequest) {
     const category = String(formData.get("category") || "events");
     const label = String(formData.get("label") || "");
 
-    if (!ALLOWED_CATEGORIES.has(category)) {
+    if (!Object.hasOwn(folderPermissions, category)) {
       return NextResponse.json({ error: "Category must be 'events', 'team', 'faculty', or 'showcase'." }, { status: 400 });
     }
 
-    if (!(file instanceof File)) {
+    if (!canAccessFolder(category, session)) return NextResponse.json({error:"Folder access denied."}, {status:403});
+    if (!(file instanceof File) || !file.size) {
       return NextResponse.json({ error: "No image file provided." }, { status: 400 });
     }
 
@@ -169,7 +189,7 @@ export async function POST(req: NextRequest) {
     const blob = await put(pathname, file, {
       access: "public",
       contentType: file.type,
-      addRandomSuffix: false,
+      addRandomSuffix: true,
     });
 
     logJson("info", "media_uploaded", { category, mimeType: file.type, sizeBytes: file.size }, requestId);
@@ -212,17 +232,32 @@ export async function DELETE(req: NextRequest) {
 
   try {
     const body = (await req.json()) as { url?: string };
-    const url = body?.url || "";
-    if (
-      !url ||
-      (!url.includes("/events/") &&
-        !url.includes("/team/") &&
-        !url.includes("/faculty/") &&
-        !url.includes("/showcase/"))
-    ) {
+    const url = body?.url;
+    if (typeof url !== "string" ||
+        !/^https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.com\/(events|team|faculty|showcase)\/[a-z0-9_.-]+$/i.test(url) ||
+        new URL(url).href !== url) {
       return NextResponse.json({ error: "Invalid blob URL." }, { status: 400 });
     }
 
+    if (!currentContent.events || !currentContent.teamMembers) {
+      const legacy = await readDocument<Record<string, Record<string,string>>>("meta/assignments.json", {});
+      if ((!currentContent.events && Object.values(legacy.events || {}).includes(url)) ||
+          (!currentContent.teamMembers && Object.values(legacy.team || {}).includes(url))) {
+        return NextResponse.json({error:"This file is still in use."}, {status:409});
+      }
+      if (!currentContent.events) {
+        const old = await readDocument<{events?: {image?:string}[]}>("meta/events.json", {});
+        if (old.events?.some(event => event.image === url))
+          return NextResponse.json({error:"This file is still in use."}, {status:409});
+      }
+    }
+    const inUse = currentContent.teamMembers?.some(member => member.image === url)
+      || currentContent.events?.some(event => event.image === url)
+      || currentContent.faculty?.some(member => member.image === url)
+      || currentContent.sponsors?.some(partner => partner.logo === url)
+      || currentContent.mediaGallery?.some(photo => photo.image === url)
+      || (await readBoard()).items.some(item => [item.image,item.link,item.source].includes(url));
+    if (inUse) return NextResponse.json({error:"This file is still in use."}, {status:409});
     await del(url);
     return NextResponse.json({ deleted: true });
   } catch (err) {

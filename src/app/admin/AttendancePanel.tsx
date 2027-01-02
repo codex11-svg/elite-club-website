@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   FaClipboardCheck,
   FaDownload,
@@ -22,7 +22,6 @@ interface AttendanceRecord {
 }
 
 interface AttendancePanelProps {
-  adminKey: string;
   onToast: (type: "ok" | "err" | "info", text: string) => void;
 }
 
@@ -48,40 +47,43 @@ function formatIst(iso: string): { date: string; time: string } {
   }
 }
 
-export default function AttendancePanel({ adminKey, onToast }: AttendancePanelProps) {
+export default function AttendancePanel({ onToast }: AttendancePanelProps) {
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const loadRecords = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/attendance", {
-        headers: adminKey ? { "x-admin-key": adminKey } : undefined,
-        cache: "no-store",
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        records?: AttendanceRecord[];
-        error?: string;
-      };
-      if (!res.ok) {
-        setError(json.error || "Could not load attendance log.");
-        return;
-      }
-      setRecords(Array.isArray(json.records) ? json.records : []);
-    } catch {
-      setError("Network error while loading attendance.");
-    } finally {
-      setLoading(false);
-    }
-  }, [adminKey]);
-
+  const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    void loadRecords();
-  }, [loadRecords]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      try {
+        const res = await fetch("/api/attendance", {
+          signal,
+          cache: "no-store",
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          records?: AttendanceRecord[];
+          error?: string;
+        };
+        if (signal.aborted) return;
+        if (!res.ok) {
+          setError(json.error || "Could not load attendance log.");
+          return;
+        }
+        setError(null);
+        setRecords(Array.isArray(json.records) ? json.records : []);
+      } catch {
+        if (!signal.aborted) setError("Network error while loading attendance.");
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [refresh]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -98,7 +100,6 @@ export default function AttendancePanel({ adminKey, onToast }: AttendancePanelPr
     setDownloading(true);
     try {
       const res = await fetch("/api/attendance?format=csv", {
-        headers: adminKey ? { "x-admin-key": adminKey } : undefined,
         cache: "no-store",
       });
       if (!res.ok) {
@@ -129,7 +130,6 @@ export default function AttendancePanel({ adminKey, onToast }: AttendancePanelPr
     try {
       const res = await fetch("/api/attendance", {
         method: "DELETE",
-        headers: adminKey ? { "x-admin-key": adminKey } : undefined,
       });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: string };
@@ -163,7 +163,7 @@ export default function AttendancePanel({ adminKey, onToast }: AttendancePanelPr
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => void loadRecords()}
+            onClick={() => { setLoading(true); setRefresh(value => value + 1); }}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F4F7FC] border-2 border-[#091529]/25 text-xs font-bold text-[#091529] hover:bg-[#E4ECFA] cursor-pointer disabled:opacity-50"
           >

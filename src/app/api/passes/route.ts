@@ -1,9 +1,9 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { list, put } from "@vercel/blob";
+import { database, hasPrivateStore } from "@/lib/privateStore";
+import { createAccess, memberDashboard } from "@/lib/membership";
 import {
   authorizeAdminRequest,
-  hasBlobConfig,
   readContentForAuth,
 } from "@/lib/serverAuth";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
@@ -11,8 +11,6 @@ import type { FacultyMember } from "@/types";
 
 export const dynamic = "force-dynamic";
 
-const PASSES_PATH = "meta/passes-log.json";
-const MAX_PASSES = 2000;
 const ROLL_NO_REGEX = /^\d{2}EC\d{2}$/i;
 const MAX_PHOTO_DATA_URL_LEN = 220_000; // ~165 KB binary image
 
@@ -39,6 +37,7 @@ const FALLBACK_FACULTY: Array<Pick<FacultyMember, "id" | "name" | "designation" 
 
 export interface IssuedPassRecord {
   id: string;
+  status?: string;
   passId: string;
   passType: "student" | "faculty";
   name: string;
@@ -52,32 +51,28 @@ export interface IssuedPassRecord {
   createdAt: string;
 }
 
-async function readPasses(): Promise<IssuedPassRecord[]> {
-  if (!hasBlobConfig()) return [];
-  try {
-    const { blobs } = await list({ prefix: PASSES_PATH, limit: 1 });
-    const match = blobs.find((b: { pathname: string; url: string }) => b.pathname === PASSES_PATH);
-    if (!match) return [];
-    const res = await fetch(`${match.url}?t=${Date.now()}`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return [];
-    const data = (await res.json()) as unknown;
-    return Array.isArray(data) ? (data as IssuedPassRecord[]) : [];
-  } catch {
-    return [];
-  }
+function storageUnavailable() {
+  return NextResponse.json({ error: "Could not load pass records. Try again later." }, { status: 503 });
 }
 
-async function writePasses(records: IssuedPassRecord[]): Promise<void> {
-  await put(PASSES_PATH, JSON.stringify(records, null, 2), {
-    access: "public",
-    contentType: "application/json",
-    addRandomSuffix: false,
-    allowOverwrite: true,
-    cacheControlMaxAge: 0,
-  });
+async function readPasses(): Promise<IssuedPassRecord[]> {
+  const { rows } = await database().query(
+    "SELECT profile - 'photoDataUrl' AS profile, status FROM elite_private.members ORDER BY created_at DESC"
+  );
+  return rows.map(row => ({ ...row.profile, status: row.status }));
+}
+
+async function apply(record: IssuedPassRecord) {
+  const { code, hash } = createAccess();
+  const result = await database().query(
+    "INSERT INTO elite_private.members(pass_id, access_hash, profile) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+    [record.passId, hash, JSON.stringify(record)]
+  );
+  if (!result.rowCount) {
+    return NextResponse.json({ error: "This ID cannot be registered again. Use your private code or contact the club.", existingPassId: record.passId }, { status: 409 });
+  }
+  return NextResponse.json({ pass: { ...record, status: "pending" }, accessCode: code, savedToCloud: true },
+    { headers: { "Cache-Control": "no-store" } });
 }
 
 function sanitizePhoto(raw: unknown): string | undefined {
@@ -101,6 +96,12 @@ function csvSafeCell(val: unknown): string {
 }
 
 export async function POST(req: NextRequest) {
+  if (!hasPrivateStore()) {
+    return NextResponse.json(
+      { error: "Pass storage is unavailable. You can still download a preview or contact the club." },
+      { status: 503 }
+    );
+  }
   const ip = getClientIp(req.headers);
   const rl = checkRateLimit(`passes:post:${ip}`, 20, 60_000);
   if (!rl.ok) {
@@ -112,6 +113,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = (await req.json()) as {
+      action?: string;
+      code?: string;
       passType?: string;
       name?: string;
       subtitle?: string;
@@ -123,13 +126,18 @@ export async function POST(req: NextRequest) {
       facultyId?: number;
     };
 
+    if (body.action === "lookup") {
+      const pass = await memberDashboard(String(body.code ?? ""));
+      return NextResponse.json(pass ? { pass } : { error: "Private code not recognized." },
+        { status: pass ? 200 : 401, headers: { "Cache-Control": "no-store" } });
+    }
+
     const passType: "student" | "faculty" = body.passType === "faculty" ? "faculty" : "student";
     const allowedThemes = new Set(["blue", "amber", "teal", "navy"]);
     const theme = allowedThemes.has(String(body.theme))
       ? (body.theme as IssuedPassRecord["theme"])
       : "blue";
 
-    const existing = await readPasses();
     const photoDataUrl = sanitizePhoto(body.photoDataUrl);
 
     if (passType === "student") {
@@ -149,21 +157,6 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const duplicate = existing.find(
-        (r) =>
-          r.passType === "student" &&
-          (r.passId.toUpperCase() === rawRoll || r.detail.trim().toUpperCase() === rawRoll)
-      );
-      if (duplicate) {
-        return NextResponse.json(
-          {
-            error: `A pass has already been generated for Roll No ${rawRoll} (Pass ID: ${duplicate.passId}). Passes cannot be generated again.`,
-            existingPassId: duplicate.passId,
-          },
-          { status: 409 }
-        );
-      }
-
       const record: IssuedPassRecord = {
         id: `pass-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
         passId: rawRoll,
@@ -180,15 +173,7 @@ export async function POST(req: NextRequest) {
         createdAt: new Date().toISOString(),
       };
 
-      if (hasBlobConfig()) {
-        await writePasses([record, ...existing].slice(0, MAX_PASSES));
-      }
-
-      return NextResponse.json({
-        ok: true,
-        pass: record,
-        savedToCloud: hasBlobConfig(),
-      });
+      return await apply(record);
     }
 
     // Faculty pass: MUST match an admin-added faculty member
@@ -217,23 +202,6 @@ export async function POST(req: NextRequest) {
     }
 
     const facultyPassId = `FAC-${String(matchedFaculty.id).slice(-6).toUpperCase()}`;
-    const duplicateFaculty = existing.find(
-      (r) =>
-        r.passType === "faculty" &&
-        (r.passId.toUpperCase() === facultyPassId ||
-          r.facultyId === matchedFaculty.id ||
-          r.name.trim().toLowerCase() === matchedFaculty.name.trim().toLowerCase())
-    );
-    if (duplicateFaculty) {
-      return NextResponse.json(
-        {
-          error: `A pass has already been generated for ${matchedFaculty.name} (Pass ID: ${duplicateFaculty.passId}). Passes cannot be generated again.`,
-          existingPassId: duplicateFaculty.passId,
-        },
-        { status: 409 }
-      );
-    }
-
     const record: IssuedPassRecord = {
       id: `pass-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
       passId: facultyPassId,
@@ -261,55 +229,32 @@ export async function POST(req: NextRequest) {
       createdAt: new Date().toISOString(),
     };
 
-    if (hasBlobConfig()) {
-      await writePasses([record, ...existing].slice(0, MAX_PASSES));
-    }
-
-    return NextResponse.json({
-      ok: true,
-      pass: record,
-      savedToCloud: hasBlobConfig(),
-    });
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Could not issue pass." },
-      { status: 400 }
-    );
+    return await apply(record);
+  } catch {
+    return storageUnavailable();
   }
 }
 
+export async function PATCH(req: NextRequest) {
+  const auth = authorizeAdminRequest(req, await readContentForAuth());
+  if (!auth.ok || !auth.session.isOwner) return NextResponse.json({ error: "Owner only." }, { status: 403 });
+  if (!hasPrivateStore()) return storageUnavailable();
+  const { passId, status } = await req.json().catch(() => ({}));
+  const { code, hash } = createAccess();
+  if (!["approved", "declined", "pending", "rotate"].includes(status)) {
+    return NextResponse.json({ error: "Invalid decision." }, { status: 400 });
+  }
+  const result = status === "rotate"
+    ? await database().query("UPDATE elite_private.members SET access_hash=$1 WHERE pass_id=$2", [hash, passId])
+    : await database().query("UPDATE elite_private.members SET status=$1 WHERE pass_id=$2", [status, passId]);
+  if (!result.rowCount) return NextResponse.json({ error: "Application not found." }, { status: 404 });
+  return NextResponse.json({ ok: true, accessCode: status === "rotate" ? code : undefined },
+    { headers: { "Cache-Control": "no-store" } });
+}
+
 export async function GET(req: NextRequest) {
-  // Public Pass ID lookup (both students & faculty can view their saved pass)
-  const lookupParam = req.nextUrl.searchParams.get("passId")?.trim();
-  if (lookupParam) {
-    const ip = getClientIp(req.headers);
-    const rl = checkRateLimit(`passes:lookup:${ip}`, 40, 60_000);
-    if (!rl.ok) {
-      return NextResponse.json(
-        { error: "Too many lookup requests. Please wait a moment." },
-        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
-      );
-    }
-
-    const query = lookupParam.toUpperCase();
-    const records = await readPasses();
-    const found = records.find(
-      (r) =>
-        r.passId.toUpperCase() === query ||
-        (r.passType === "student" && r.detail.trim().toUpperCase() === query)
-    );
-
-    if (!found) {
-      return NextResponse.json(
-        { error: `No issued pass found for "${query}". Double-check your Pass ID or Roll No.` },
-        { status: 404 }
-      );
-    }
-
-    return NextResponse.json(
-      { ok: true, pass: found },
-      { headers: { "Cache-Control": "no-store" } }
-    );
+  if (req.nextUrl.searchParams.has("passId")) {
+    return NextResponse.json({ error: "Use the private code form." }, { status: 410 });
   }
 
   // Admin-only full list / CSV export
@@ -319,12 +264,15 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
+  if (!auth.session.isOwner) return NextResponse.json({ error: "Owner only." }, { status: 403 });
+  if (!hasPrivateStore()) return storageUnavailable();
   const records = await readPasses();
   const format = req.nextUrl.searchParams.get("format");
 
   if (format === "csv") {
     const headers = [
       "Pass ID",
+      "Membership",
       "Type",
       "Name",
       "Year / Designation",
@@ -336,6 +284,7 @@ export async function GET(req: NextRequest) {
     ];
     const rows = records.map((r) => [
       r.passId,
+      r.status,
       r.passType === "faculty" ? "Faculty" : "Student",
       r.name,
       r.subtitle,
@@ -366,7 +315,7 @@ export async function GET(req: NextRequest) {
       total: records.length,
       studentCount,
       facultyCount,
-      blobConfigured: hasBlobConfig(),
+      blobConfigured: hasPrivateStore(),
     },
     { headers: { "Cache-Control": "no-store" } }
   );
@@ -384,27 +333,23 @@ export async function DELETE(req: NextRequest) {
       { status: 403 }
     );
   }
-  if (!hasBlobConfig()) {
-    return NextResponse.json({ error: "Vercel Blob is not connected." }, { status: 503 });
+  if (!hasPrivateStore()) {
+    return NextResponse.json({ error: "Private database is not connected." }, { status: 503 });
   }
 
   try {
     const body = (await req.json().catch(() => ({}))) as { passId?: string; clearAll?: boolean };
     if (body.clearAll) {
-      await writePasses([]);
+      await database().query("DELETE FROM elite_private.members");
       return NextResponse.json({ ok: true, passes: [], total: 0 });
     }
     if (body.passId) {
-      const existing = await readPasses();
-      const next = existing.filter((r) => r.passId !== body.passId && r.id !== body.passId);
-      await writePasses(next);
+      await database().query("DELETE FROM elite_private.members WHERE pass_id=$1", [body.passId]);
+      const next = await readPasses();
       return NextResponse.json({ ok: true, passes: next, total: next.length });
     }
     return NextResponse.json({ error: "Provide passId or clearAll: true." }, { status: 400 });
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to delete pass." },
-      { status: 500 }
-    );
+  } catch {
+    return storageUnavailable();
   }
 }

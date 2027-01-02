@@ -13,7 +13,10 @@ export default function ScrollToTop() {
     return () => window.removeEventListener("scroll", toggleVisibility);
   }, []);
 
-  const scrollToTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
+  const scrollToTop = () => {
+    document.getElementById("main")?.focus({preventScroll:true});
+    window.scrollTo({top:0,behavior:"auto"});
+  };
 
   return (
     <AnimatePresence>
@@ -24,6 +27,7 @@ export default function ScrollToTop() {
           exit={{ opacity: 0, scale: 0.8 }}
           whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.9 }}
+          aria-label="Back to top"
           onClick={scrollToTop}
           className="crav-sticker-sm fixed bottom-8 right-8 z-50 w-12 h-12 rounded-full bg-[#1246B5] flex items-center justify-center text-[#F2A900] hover:bg-[#0B2F80] transition-colors cursor-pointer"
         >

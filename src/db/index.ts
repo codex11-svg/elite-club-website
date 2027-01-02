@@ -15,6 +15,8 @@ if (databaseUrl) {
     globalForDb.__arenaNextJsPostgresqlPool ??
     new Pool({
       connectionString: databaseUrl,
+      connectionTimeoutMillis: 5000,
+      statement_timeout: 15000,
     });
 
   if (process.env.NODE_ENV !== "production") {

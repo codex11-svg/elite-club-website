@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import type { NextRequest, NextResponse } from "next/server";
-import { list } from "@vercel/blob";
+import { readDocument } from "@/lib/privateStore";
 import type {
   AdminUserRecord,
   AuthSessionInfo,
@@ -36,8 +36,7 @@ export const ALL_PERMISSION_KEYS: RolePermissionKey[] = [
 export function hasBlobConfig(): boolean {
   return Boolean(
     process.env.BLOB_READ_WRITE_TOKEN ||
-      process.env.BLOB_STORE_ID ||
-      process.env.VERCEL_OIDC_TOKEN
+      (process.env.BLOB_STORE_ID && process.env.VERCEL_OIDC_TOKEN)
   );
 }
 
@@ -118,6 +117,7 @@ function getSessionSigningSecret(): string | null {
 }
 
 export interface SignedSessionPayload {
+  sessionVersion?: number;
   id: string;
   isOwner: boolean;
   name: string;
@@ -130,6 +130,7 @@ export function createSessionToken(session: AuthSessionInfo): string | null {
   if (!key) return null;
   const payload: SignedSessionPayload = {
     id: session.id,
+    sessionVersion: session.sessionVersion,
     isOwner: session.isOwner,
     name: session.name,
     roleLabel: session.roleLabel,
@@ -203,23 +204,7 @@ export function isUserExpired(expiresAt?: string): boolean {
 }
 
 export async function readContentForAuth(): Promise<SiteContentData> {
-  if (!hasBlobConfig()) return {};
-  try {
-    const { blobs } = await list({ prefix: CONTENT_PATH, limit: 1 });
-    const match = blobs.find(
-      (b: { pathname: string; url: string }) => b.pathname === CONTENT_PATH
-    );
-    if (!match) return {};
-    const res = await fetch(`${match.url}?t=${Date.now()}`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return {};
-    const data = (await res.json()) as SiteContentData;
-    return data && typeof data === "object" ? data : {};
-  } catch {
-    return {};
-  }
+  return readDocument<SiteContentData>(CONTENT_PATH, {});
 }
 
 function userMatchesIdentifier(user: AdminUserRecord, identifier: string): boolean {
@@ -233,6 +218,7 @@ function userMatchesIdentifier(user: AdminUserRecord, identifier: string): boole
 function buildMemberSession(user: AdminUserRecord): AuthSessionInfo {
   return {
     isOwner: false,
+    sessionVersion: user.sessionVersion ?? 0,
     id: user.id,
     name: user.name,
     roleLabel: user.roleLabel,
@@ -331,25 +317,6 @@ export function authorizeCredentials(
     return { ok: true, session: buildOwnerSession() };
   }
 
-  // 3. Fallback: direct password match for assigned member accounts
-  for (const user of users) {
-    if (!user?.passwordHash || !user?.salt) continue;
-    const check = verifySecret(providedKey, user.salt, user.passwordHash);
-    if (check.match) {
-      if (!user.active) {
-        return { ok: false, status: 403, error: "Your access has been paused by the Admin." };
-      }
-      if (isUserExpired(user.expiresAt)) {
-        return { ok: false, status: 403, error: "Your access key has expired. Contact the Admin." };
-      }
-      return {
-        ok: true,
-        session: buildMemberSession(user),
-        ...(check.needsRehash ? { rehashUser: { id: user.id, password: providedKey } } : {}),
-      };
-    }
-  }
-
   return { ok: false, status: 401, error: "Incorrect password." };
 }
 
@@ -366,7 +333,7 @@ export function authorizeAdminRequest(
     }
     const users = Array.isArray(current.adminUsers) ? current.adminUsers : [];
     const user = users.find((u) => u.id === payload.id);
-    if (!user) {
+    if (!user || (user.sessionVersion ?? 0) !== (payload.sessionVersion ?? 0)) {
       return { ok: false, status: 401, error: "Session expired. Please sign in again." };
     }
     if (!user.active) {
@@ -378,8 +345,5 @@ export function authorizeAdminRequest(
     return { ok: true, session: buildMemberSession(user) };
   }
 
-  // 2. Header credential fallback (supports existing clients during cookie transition)
-  const providedKey = req.headers.get("x-admin-key") || "";
-  const providedUser = req.headers.get("x-admin-user") || "";
-  return authorizeCredentials(providedKey, providedUser, current);
+  return { ok: false, status: 401, error: "Sign in to continue." };
 }

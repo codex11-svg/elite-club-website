@@ -4,11 +4,11 @@ import { motion } from "framer-motion";
 import Link from "next/link";
 import { FaArrowRight } from "react-icons/fa";
 import EventCard from "@/components/cards/EventCard";
-import { useSiteContent } from "@/lib/SiteContentContext";
+import { usePublicEvents } from "@/lib/usePublicEvents";
 
 export default function Events() {
-  const { events } = useSiteContent();
-  const upcomingEvents = events.filter((e) => !e.isPast && !e.isDraft).slice(0, 3);
+  const events = usePublicEvents();
+  const upcomingEvents = events.filter((e) => !e.isPast).slice(0, 3);
 
   return (
     <section className="py-20 sm:py-24 bg-[#E4ECFA] border-b-2 border-[#091529]">
@@ -37,6 +37,11 @@ export default function Events() {
           </Link>
         </motion.div>
 
+        {!upcomingEvents.length && (
+          <p className="rounded-2xl border-2 border-[#091529] bg-white p-6 text-[#43526B] font-medium">
+            No upcoming events scheduled. <Link href="/events?past=1" className="text-[#1246B5] underline font-bold">Explore past events</Link>
+          </p>
+        )}
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
           {upcomingEvents.map((event, index) => (
             <EventCard key={event.id} event={event} index={index} />

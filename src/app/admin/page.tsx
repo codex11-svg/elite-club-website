@@ -1,7 +1,14 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import DialogLayer from "@/components/ui/DialogLayer";
+import "./admin.css";
+import { Layers, Keyboard, Moon, Sun, ExternalLink } from "lucide-react";
+import RegistrationChart from "./RegistrationChart";
+import SetupPanel from "./SetupPanel";
 import Link from "next/link";
+import { isPastEvent, registrationUrl, validEventDate } from "@/lib/eventStatus";
+import { useCampusDate } from "@/lib/useCampusDate";
 import {
   FaThLarge,
   FaCalendarAlt,
@@ -21,7 +28,6 @@ import {
   FaLock,
   FaSignOutAlt,
   FaUpload,
-  FaUndo,
   FaExternalLinkAlt,
   FaUnlink,
   FaBullhorn,
@@ -45,8 +51,6 @@ import {
   FaBolt,
   FaRocket,
   FaTools,
-  FaWhatsapp,
-  FaCalendarPlus,
   FaSyncAlt,
   FaMinus,
   FaArrowRight,
@@ -64,7 +68,6 @@ import {
   FaPhotoVideo,
 } from "react-icons/fa";
 import type { Event, TeamMember, FAQ, Sponsor, FacultyMember, MediaPost } from "@/types";
-import WorkspaceHub, { computeReadinessScore } from "./WorkspaceHub";
 import {
   useSiteContent,
   type FeatureItem,
@@ -79,6 +82,7 @@ import type {
   RolePermissionKey,
 } from "@/lib/adminTypes";
 import RolesManager from "./RolesManager";
+import DiscoverManager from "./DiscoverManager";
 import AttendancePanel from "./AttendancePanel";
 import FacultyManager from "./FacultyManager";
 import PassesManager from "./PassesManager";
@@ -86,10 +90,10 @@ import MediaShowcaseManager from "./MediaShowcaseManager";
 
 type SectionTab =
   | "overview"
-  | "workspace"
   | "events"
   | "team"
   | "faculty"
+  | "discover"
   | "passes"
   | "media"
   | "showcase"
@@ -150,12 +154,7 @@ const TIME_PRESETS = [
   { label: "Afternoon", value: "02:00 PM - 05:00 PM" },
   { label: "Full Day", value: "09:30 AM - 05:00 PM" },
 ];
-const BIO_TEMPLATES = [
-  "Building full-stack web apps and hardware prototypes with The Elite Club, Dept. of ECS.",
-  "Exploring embedded systems, IoT, and robotics at AIKTC New Panvel.",
-  "Focused on UI/UX design, branding, and visual storytelling for campus tech events.",
-  "Leading community outreach, workshops, and peer learning in Electronics & Computer Science.",
-];
+
 const PARTNER_TIERS: Sponsor["tier"][] = [
   "Placement Partner",
   "Recruiter",
@@ -242,46 +241,7 @@ function toCsvCell(val: unknown): string {
   return str;
 }
 
-function buildIcsFile(ev: Event): string {
-  const rawDate = (ev.date || "").replace(/-/g, "");
-  const datePart = /^\d{8}$/.test(rawDate)
-    ? rawDate
-    : new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  const escapeIcs = (s: string) =>
-    s.replace(/[\n\r]+/g, " ").replace(/([,;\\])/g, "\\$1");
-  return [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//Elite Club AIKTC//Event Calendar//EN",
-    "BEGIN:VEVENT",
-    `UID:${ev.id}@elite.aiktc.ac.in`,
-    `DTSTART;VALUE=DATE:${datePart}`,
-    `SUMMARY:${escapeIcs(ev.title)}`,
-    `DESCRIPTION:${escapeIcs(ev.description || "")}${
-      ev.registrationLink && ev.registrationLink !== "#"
-        ? ` Register: ${ev.registrationLink}`
-        : ""
-    }`,
-    `LOCATION:${escapeIcs(ev.venue || ev.location || "AIKTC SOET, New Panvel")}`,
-    "END:VEVENT",
-    "END:VCALENDAR",
-  ].join("\r\n");
-}
 
-function buildPromoText(ev: Event, handle: string): string {
-  const lines = [
-    `🚀 ${ev.title}`,
-    `📌 ${ev.type}`,
-    `📅 ${ev.date}${ev.time ? ` · ${ev.time}` : ""}`,
-    `📍 ${ev.venue || ev.location || "AIKTC Campus"}`,
-  ];
-  if (ev.description) lines.push("", ev.description);
-  if (ev.registrationLink && ev.registrationLink !== "#") {
-    lines.push("", `👉 Register now: ${ev.registrationLink}`);
-  }
-  if (handle) lines.push("", `Follow ${handle} for updates!`);
-  return lines.join("\n");
-}
 
 function getExpiryStatus(
   expiresAt: string | undefined,
@@ -289,7 +249,7 @@ function getExpiryStatus(
 ): { label: string; expired: boolean } | null {
   if (!expiresAt?.trim() || nowMs === null) return null;
   const normalized = /^\d{4}-\d{2}-\d{2}$/.test(expiresAt.trim())
-    ? `${expiresAt.trim()}T23:59:59`
+    ? `${expiresAt.trim()}T23:59:59.999+05:30`
     : expiresAt.trim();
   const target = new Date(normalized).getTime();
   if (Number.isNaN(target)) return null;
@@ -366,16 +326,24 @@ async function compressImageIfNeeded(
 export default function AdminCMSPage() {
   const site = useSiteContent();
 
-  const [adminKey, setAdminKey] = useState("");
-  const [authUser, setAuthUser] = useState("");
+
   const [keyInput, setKeyInput] = useState("");
   const [memberNameInput, setMemberNameInput] = useState("");
   const [loginMode, setLoginMode] = useState<"member" | "owner">("member");
   const [showPwd, setShowPwd] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [tab, setTab] = useState<SectionTab>("overview");
-  const [sidebarCompact, setSidebarCompact] = useState(false);
+  const [tab, selectTab] = useState<SectionTab>("overview");
+  const [collapsed, setSidebarCompact] = useState(false);
+  const [desktop, setDesktop] = useState(false);
+  useEffect(() => {
+    const screen = window.matchMedia("(min-width: 1024px)");
+    const update = () => setDesktop(screen.matches);
+    update();
+    screen.addEventListener("change", update);
+    return () => screen.removeEventListener("change", update);
+  }, []);
+  const sidebarCompact = desktop && collapsed;
   const [darkAdmin, setDarkAdmin] = useState(false);
   const [pinnedEventIds, setPinnedEventIds] = useState<number[]>([]);
   const [teamYearFilter, setTeamYearFilter] = useState<string>("All");
@@ -383,8 +351,13 @@ export default function AdminCMSPage() {
   const [syncState, setSyncState] = useState<"idle" | "syncing" | "error">("idle");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [nowMs, setNowMs] = useState<number | null>(null);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Local editable drafts synced from live site context
+  const campusToday = useCampusDate();
   const [eventsDraft, setEventsDraft] = useState<Event[]>(site.events);
   const [teamDraft, setTeamDraft] = useState<TeamMember[]>(site.teamMembers);
   const [facultyDraft, setFacultyDraft] = useState<FacultyMember[]>(site.faculty);
@@ -396,6 +369,7 @@ export default function AdminCMSPage() {
   const [infoDraft, setInfoDraft] = useState<SiteInfo>(site.siteInfo);
   const [pagesDraft, setPagesDraft] = useState<SitePagesConfig>(site.sitePages);
   const [authSession, setAuthSession] = useState<AuthSessionInfo | null>(null);
+  const signedIn = Boolean(authSession);
   const [roleUsers, setRoleUsers] = useState<PublicAdminUser[]>([]);
   const [previewAsUser, setPreviewAsUser] = useState<PublicAdminUser | null>(null);
   const [bannerDraft, setBannerDraft] = useState<AnnouncementBanner>(site.announcement);
@@ -489,6 +463,7 @@ export default function AdminCMSPage() {
     events: [],
     team: [],
   });
+  const [mediaError, setMediaError] = useState("");
   const [mediaLoading, setMediaLoading] = useState(false);
   const [mediaSearch, setMediaSearch] = useState("");
   const [mediaSort, setMediaSort] = useState<MediaSort>("newest");
@@ -518,7 +493,6 @@ export default function AdminCMSPage() {
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
   const [quickJumpQuery, setQuickJumpQuery] = useState("");
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [scratchpad, setScratchpad] = useState("");
 
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [importPreview, setImportPreview] = useState<{
@@ -538,22 +512,26 @@ export default function AdminCMSPage() {
     ) => Promise<boolean>) | null
   >(null);
 
-  // Hydrate saved session key + timestamp safely on client
+  // Only the HttpOnly cookie authenticates requests.
   useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/auth/session", { cache: "no-store", signal: controller.signal })
+      .then(async res => {
+        if (!res.ok) return;
+        const { session } = await res.json();
+        if (!controller.signal.aborted && session) {
+          setAuthSession(session);
+          const saved = sessionStorage.getItem("elite_active_" + session.id);
+          if (session.isOwner && saved && ["overview","events","team","faculty","discover","passes","media","showcase","banner","faqs","partners","tracks","info","pages","roles","backup"].includes(saved)) selectTab(saved as SectionTab);
+        }
+      }).catch(() => {});
     const id = window.setTimeout(() => {
       try {
-        const saved = sessionStorage.getItem("elite_admin_key");
-        const savedUser = sessionStorage.getItem("elite_admin_user") || "";
-        if (saved) {
-          setAuthUser(savedUser);
-          setAdminKey(saved);
-        }
-      } catch {
-        // ignore
-      }
+        sessionStorage.removeItem("elite_admin_key");
+        sessionStorage.removeItem("elite_admin_user");
+      } catch {}
       try {
-        const note = localStorage.getItem("elite_admin_scratchpad");
-        if (note) setScratchpad(note);
+
         if (localStorage.getItem("elite_admin_dark") === "1") setDarkAdmin(true);
         const pins = localStorage.getItem("elite_pinned_events");
         if (pins) setPinnedEventIds(JSON.parse(pins) as number[]);
@@ -562,14 +540,14 @@ export default function AdminCMSPage() {
       }
       setNowMs(Date.now());
     }, 0);
-    return () => window.clearTimeout(id);
+    return () => { controller.abort(); window.clearTimeout(id); };
   }, []);
 
   // Auto-save recovery for event & member editors
   useEffect(() => {
     if (editingEvent && editingEvent.title.trim()) {
       try {
-        localStorage.setItem("elite_draft_event", JSON.stringify(editingEvent));
+        sessionStorage.setItem("elite_draft_event", JSON.stringify(editingEvent));
       } catch {
         // ignore
       }
@@ -579,7 +557,7 @@ export default function AdminCMSPage() {
   useEffect(() => {
     if (editingMember && editingMember.name.trim()) {
       try {
-        localStorage.setItem("elite_draft_member", JSON.stringify(editingMember));
+        sessionStorage.setItem("elite_draft_member", JSON.stringify(editingMember));
       } catch {
         // ignore
       }
@@ -600,13 +578,16 @@ export default function AdminCMSPage() {
     []
   );
 
+  const editVersion = useRef<Partial<Record<SectionTab, number>>>({});
   const markDirty = (sectionTab: SectionTab) => {
+    editVersion.current[sectionTab] = (editVersion.current[sectionTab] ?? 0) + 1;
     setDirtyTabs((prev) => ({ ...prev, [sectionTab]: true }));
   };
 
   /**
-   * FAST OPTIMISTIC SAVE (0ms UI update, background Vercel Blob write, rollback on error)
+   * Serialize section writes and confirm each change before closing its editor.
    */
+  const saveQueue = useRef(Promise.resolve());
   const optimisticSave = useCallback(
     async <T,>(
       section: CmsSectionKey,
@@ -615,13 +596,23 @@ export default function AdminCMSPage() {
       label: string,
       opts?: OptimisticSaveOptions<T>
     ): Promise<boolean> => {
-      if (!adminKey) return false;
-
-      opts?.applyLocal?.(nextData);
-      site.patchSection(section, nextData as never);
-      if (opts?.clearDirtyTab) {
-        setDirtyTabs((prev) => ({ ...prev, [opts.clearDirtyTab!]: false }));
+      if (!signedIn) return false;
+      const dates = nextData as {startsAt?:string;expiresAt?:string};
+      if (section === "announcement" && dates.startsAt && dates.expiresAt && dates.startsAt > dates.expiresAt) {
+        pushToast("err", "The expiry date cannot be before the start date.");
+        return false;
       }
+      if (previewAsUser || authSession?.readOnly) {
+        pushToast("info", "Editing is disabled in preview or read-only mode.");
+        return false;
+      }
+
+      const editingTab = opts?.clearDirtyTab;
+      const version = editingTab && editVersion.current[editingTab];
+      const previous = saveQueue.current;
+      let release!: () => void;
+      saveQueue.current = new Promise<void>(resolve => { release = resolve; });
+      await previous;
       setSyncState("syncing");
 
       const undoFn = opts?.allowUndo
@@ -640,15 +631,11 @@ export default function AdminCMSPage() {
           }
         : undefined;
 
-      pushToast("ok", label, undoFn ? { label: "Undo", fn: undoFn } : undefined);
-
       try {
         const res = await fetch("/api/content", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "x-admin-key": adminKey,
-            ...(authUser ? { "x-admin-user": authUser } : {}),
           },
           body: JSON.stringify({
             section,
@@ -661,118 +648,86 @@ export default function AdminCMSPage() {
           if (res.status === 401) {
             sessionStorage.removeItem("elite_admin_key");
             sessionStorage.removeItem("elite_admin_user");
-            setAdminKey("");
-            setAuthUser("");
             setAuthSession(null);
             setRoleUsers([]);
             setPreviewAsUser(null);
             setAuthError(json.error || "Session expired. Please sign in again.");
           }
-          opts?.applyLocal?.(prevData);
-          site.patchSection(section, prevData as never);
+
           setSyncState("error");
-          pushToast("err", json.error || `Failed to save ${label}. Reverted.`);
+          pushToast("err", json.error || `Failed to save ${label}.`);
           return false;
         }
+        opts?.applyLocal?.(nextData);
+        if (editingTab && version === editVersion.current[editingTab]) {
+          setDirtyTabs(prev => ({ ...prev, [editingTab]: false }));
+        }
+        lastUndoRef.current = null;
+        pushToast("ok", label, undoFn ? { label: "Undo", fn: undoFn } : undefined);
         if (json?.content) {
           site.applyServerContent(json.content);
         }
         setSyncState("idle");
         return true;
       } catch {
-        opts?.applyLocal?.(prevData);
-        site.patchSection(section, prevData as never);
+
         setSyncState("error");
-        pushToast("err", "Network error — change reverted.");
+        pushToast("err", "Save could not be confirmed. Check your connection and retry.");
         return false;
+      } finally {
+        release();
       }
     },
-    [authUser, adminKey, pushToast, site]
+    [signedIn, pushToast, site, previewAsUser, authSession?.readOnly]
   );
 
   useEffect(() => {
     optimisticSaveRef.current = optimisticSave;
   }, [optimisticSave]);
 
-  const syncLegacyAssignment = (
-    category: MediaFolder,
-    targetId: number,
-    url: string | null
-  ) => {
-    if (!adminKey) return;
-    void fetch("/api/media/assignments", {
-      method: url ? "POST" : "DELETE",
-      headers: {
-        "Content-Type": "application/json",
-        "x-admin-key": adminKey,
-            ...(authUser ? { "x-admin-user": authUser } : {}),
-      },
-      body: JSON.stringify(url ? { category, targetId, url } : { category, targetId }),
-    }).catch(() => {});
-  };
-
-  const resetSection = async (section: string, label: string) => {
-    if (!adminKey) return;
-    if (!window.confirm(`Reset ${label} back to the built-in defaults from data.ts?`)) return;
-    setSyncState("syncing");
-    try {
-      const res = await fetch("/api/content", {
-        method: "DELETE",
-        headers: {
-          "Content-Type": "application/json",
-          "x-admin-key": adminKey,
-            ...(authUser ? { "x-admin-user": authUser } : {}),
-        },
-        body: JSON.stringify({ section }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setSyncState("error");
-        pushToast("err", json.error || `Could not reset ${label}.`);
-        return;
-      }
-      await site.refreshContent();
-      setSyncState("idle");
-      pushToast("ok", `${label} reset to defaults.`);
-    } catch {
-      setSyncState("error");
-      pushToast("err", "Network error resetting section.");
-    }
-  };
 
   const loadAllMedia = useCallback(
-    async (key: string) => {
+    async (session: AuthSessionInfo) => {
       setMediaLoading(true);
       try {
-        const [evRes, tmRes] = await Promise.all([
-          fetch("/api/media?category=events", { headers: { "x-admin-key": key, ...(authUser ? { "x-admin-user": authUser } : {}) } }),
-          fetch("/api/media?category=team", { headers: { "x-admin-key": key, ...(authUser ? { "x-admin-user": authUser } : {}) } }),
-        ]);
-        const evJson = evRes.ok ? await evRes.json() : { blobs: [] };
-        const tmJson = tmRes.ok ? await tmRes.json() : { blobs: [] };
-        if (evRes.status === 401 || tmRes.status === 401 || evRes.status === 403 || tmRes.status === 403) {
-          setAllMedia({ events: [], team: [] });
-          return;
+        async function folderItems(category: MediaFolder) {
+          if (!session.isOwner && !session.allowedSections.includes("media") &&
+              !session.allowedSections.includes(category === "team" ? "teamMembers" : "events")) return [];
+          const files = new Map<string, BlobItem>();
+          let cursor = "";
+          const seen = new Set<string>();
+          do {
+            if (seen.has(cursor)) throw new Error("Repeated page");
+            seen.add(cursor);
+            const params = new URLSearchParams({category, paging:"cursor", limit:"200", cursor});
+            const result = await fetch("/api/media?" + params, {cache:"no-store"});
+            if (!result.ok) throw new Error(String(result.status));
+            const data = await result.json();
+            for (const item of data.blobs) files.set(item.url, item);
+            cursor = data.cursor;
+          } while (cursor);
+          return [...files.values()].sort((a,b) => Date.parse(b.uploadedAt) - Date.parse(a.uploadedAt));
         }
-        setAllMedia({
-          events: Array.isArray(evJson.blobs) ? evJson.blobs : [],
-          team: Array.isArray(tmJson.blobs) ? tmJson.blobs : [],
-        });
-      } catch {
-        pushToast("err", "Could not load Media Library.");
+        const [events, team] = await Promise.all([folderItems("events"), folderItems("team")]);
+        setMediaError("");
+        setAllMedia({events,team});
+      } catch (error) {
+        setMediaError(error instanceof Error && error.message === "503"
+          ? "Image storage is unavailable. Check the Blob connection before uploading."
+          : "Could not load the media library. Check your connection and retry.");
       } finally {
         setMediaLoading(false);
       }
     },
-    [authUser, pushToast]
+    []
   );
 
   useEffect(() => {
-    if (!adminKey) return;
+    if (!signedIn) return;
     let cancelled = false;
     fetch("/api/content", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-admin-key": adminKey, ...(authUser ? { "x-admin-user": authUser } : {}) },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "authCheck" }),
     })
       .then(async (res) => {
@@ -781,8 +736,6 @@ export default function AdminCMSPage() {
         if (!res.ok) {
           sessionStorage.removeItem("elite_admin_key");
           sessionStorage.removeItem("elite_admin_user");
-          setAdminKey("");
-          setAuthUser("");
           setAuthSession(null);
           setRoleUsers([]);
           setPreviewAsUser(null);
@@ -791,33 +744,13 @@ export default function AdminCMSPage() {
         }
         if (json.session) setAuthSession(json.session as AuthSessionInfo);
         if (Array.isArray(json.adminUsers)) setRoleUsers(json.adminUsers as PublicAdminUser[]);
+        if (!cancelled && json.session) void loadAllMedia(json.session);
       })
       .catch(() => {});
-    Promise.all([
-      fetch("/api/media?category=events", { headers: { "x-admin-key": adminKey, ...(authUser ? { "x-admin-user": authUser } : {}) } }),
-      fetch("/api/media?category=team", { headers: { "x-admin-key": adminKey, ...(authUser ? { "x-admin-user": authUser } : {}) } }),
-    ])
-      .then(async ([evRes, tmRes]) => {
-        if (cancelled) return;
-        if (evRes.status === 401 || tmRes.status === 401 || evRes.status === 403 || tmRes.status === 403) {
-          setAllMedia({ events: [], team: [] });
-          return;
-        }
-        const evJson = evRes.ok ? await evRes.json() : { blobs: [] };
-        const tmJson = tmRes.ok ? await tmRes.json() : { blobs: [] };
-        if (cancelled) return;
-        setAllMedia({
-          events: Array.isArray(evJson.blobs) ? evJson.blobs : [],
-          team: Array.isArray(tmJson.blobs) ? tmJson.blobs : [],
-        });
-      })
-      .catch(() => {
-        if (!cancelled) pushToast("err", "Could not load Media Library.");
-      });
     return () => {
       cancelled = true;
     };
-  }, [adminKey, authUser, pushToast]);
+  }, [signedIn, loadAllMedia]);
 
   const discardTab = (targetTab: SectionTab) => {
     if (targetTab === "faqs") setFaqsDraft(site.faqs);
@@ -836,9 +769,25 @@ export default function AdminCMSPage() {
     pushToast("info", "Unsaved edits discarded.");
   };
 
+  // Two tabs each contain independent documents. Keep edits until both writes succeed.
+  async function saveGroup(group: "tracks" | "banner") {
+    const version = editVersion.current[group];
+    const writes = group === "tracks"
+      ? [["features", featuresDraft, site.features, "Tracks saved"],
+         ["techStack", stackDraft, site.techStack, "Tech stack saved"]] as const
+      : [["announcement", bannerDraft, site.announcement, "Announcement updated"],
+         ["maintenance", maintenanceDraft, site.maintenance, "Maintenance notice saved"]] as const;
+    for (const [key, draft, saved, message] of writes) {
+      if (JSON.stringify(draft) === JSON.stringify(saved)) continue;
+      if (!await optimisticSave<unknown>(key, draft, saved, message)) return;
+    }
+    if (version === editVersion.current[group]) setDirtyTabs(prev => ({ ...prev, [group]: false }));
+  }
+
+  const saveButton = useRef<HTMLButtonElement>(null);
   // Global keyboard shortcuts
   useEffect(() => {
-    if (!adminKey) return;
+    if (!signedIn || site.editorStatus !== "ready") return;
     const onKeyDown = (e: KeyboardEvent) => {
       const isMod = e.metaKey || e.ctrlKey;
       const targetTag = (e.target as HTMLElement)?.tagName;
@@ -847,46 +796,11 @@ export default function AdminCMSPage() {
 
       if (isMod && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        setQuickJumpQuery("");
         setQuickJumpOpen((prev) => !prev);
       } else if (isMod && e.key.toLowerCase() === "s") {
-        if (tab === "faqs") {
-          e.preventDefault();
-          void optimisticSave("faqs", faqsDraft, site.faqs, "FAQs saved", {
-            clearDirtyTab: "faqs",
-          });
-        } else if (tab === "partners") {
-          e.preventDefault();
-          void optimisticSave("sponsors", sponsorsDraft, site.sponsors, "Partners saved", {
-            clearDirtyTab: "partners",
-          });
-        } else if (tab === "tracks") {
-          e.preventDefault();
-          void optimisticSave("features", featuresDraft, site.features, "Tracks saved", {
-            clearDirtyTab: "tracks",
-          });
-          void optimisticSave("techStack", stackDraft, site.techStack, "Tech stack saved", {
-            clearDirtyTab: "tracks",
-          });
-        } else if (tab === "info") {
-          e.preventDefault();
-          void optimisticSave("siteInfo", infoDraft, site.siteInfo, "Club info saved", {
-            clearDirtyTab: "info",
-          });
-        } else if (tab === "pages") {
-          e.preventDefault();
-          void optimisticSave("sitePages", pagesDraft, site.sitePages, "Site pages saved", {
-            clearDirtyTab: "pages",
-          });
-        } else if (tab === "banner") {
-          e.preventDefault();
-          void optimisticSave(
-            "announcement",
-            bannerDraft,
-            site.announcement,
-            "Announcement updated",
-            { clearDirtyTab: "banner" }
-          );
-        }
+        e.preventDefault();
+        saveButton.current?.click();
       } else if (isMod && e.key.toLowerCase() === "z" && !isTyping && lastUndoRef.current) {
         e.preventDefault();
         const fn = lastUndoRef.current;
@@ -907,25 +821,7 @@ export default function AdminCMSPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    adminKey,
-    tab,
-    faqsDraft,
-    sponsorsDraft,
-    featuresDraft,
-    stackDraft,
-    infoDraft,
-    pagesDraft,
-    bannerDraft,
-    site.faqs,
-    site.sponsors,
-    site.features,
-    site.techStack,
-    site.siteInfo,
-    site.sitePages,
-    site.announcement,
-    optimisticSave,
-  ]);
+  }, [signedIn, site.editorStatus]);
 
   // --- ALL HOOKS (useMemo) MUST STAY ABOVE ANY EARLY RETURN ---
   const usageMap = useMemo(() => {
@@ -944,8 +840,15 @@ export default function AdminCMSPage() {
         map.set(ev.image, arr);
       }
     }
+    for (const [url, label] of [
+      ...facultyDraft.map(person => [person.image, person.name]),
+      ...mediaGalleryDraft.map(post => [post.image, post.title]),
+      ...sponsorsDraft.map(partner => [partner.logo, partner.name]),
+    ]) {
+      if (url) map.set(url,[...(map.get(url) ?? []),label]);
+    }
     return map;
-  }, [teamDraft, eventsDraft]);
+  }, [teamDraft, eventsDraft, facultyDraft, mediaGalleryDraft, sponsorsDraft]);
 
   const knownVenues = useMemo(
     () =>
@@ -972,12 +875,12 @@ export default function AdminCMSPage() {
         (eventFilter === "draft"
           ? Boolean(ev.isDraft)
           : eventFilter === "upcoming"
-          ? !ev.isPast && !ev.isDraft
+          ? !isPastEvent(ev, campusToday) && !ev.isDraft
           : eventFilter === "past"
-          ? ev.isPast && !ev.isDraft
+          ? isPastEvent(ev, campusToday) && !ev.isDraft
           : eventFilter === "missing_poster"
           ? !ev.image?.trim()
-          : !ev.isPast && (!ev.registrationLink || ev.registrationLink === "#"));
+          : !isPastEvent(ev, campusToday) && !ev.clubRegistration && !registrationUrl(ev.registrationLink));
       const matchType =
         eventTypeFilter === "All" ||
         (ev.type || "").toLowerCase() === eventTypeFilter.toLowerCase();
@@ -1000,7 +903,7 @@ export default function AdminCMSPage() {
       copy.sort((a, b) => (b.registered || 0) - (a.registered || 0));
     if (eventSort === "title_asc") copy.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
     return copy;
-  }, [eventsDraft, eventFilter, eventTypeFilter, eventSearch, eventSort, pinnedEventIds]);
+  }, [campusToday, eventsDraft, eventFilter, eventTypeFilter, eventSearch, eventSort, pinnedEventIds]);
 
   const visibleTeam = useMemo(() => {
     const filtered = (Array.isArray(teamDraft) ? teamDraft : []).filter((m) => {
@@ -1065,7 +968,7 @@ export default function AdminCMSPage() {
     category: MediaFolder,
     label?: string
   ): Promise<string | null> => {
-    if (!adminKey) return null;
+    if (!signedIn) return null;
     setUploading(true);
     try {
       const { file, savedText } = compressImages
@@ -1079,8 +982,6 @@ export default function AdminCMSPage() {
       const res = await fetch("/api/media", {
         method: "POST",
         headers: {
-          "x-admin-key": adminKey,
-          ...(authUser ? { "x-admin-user": authUser } : {}),
         },
         body: formData,
       });
@@ -1114,44 +1015,29 @@ export default function AdminCMSPage() {
     }
   };
 
-  const deleteBlobOptimistic = async (items: BlobItem[], folder: MediaFolder) => {
-    if (!adminKey || items.length === 0) return;
-    const prevFolder = allMedia[folder];
-    const urlSet = new Set(items.map((i) => i.url));
-    setAllMedia((prev) => ({
-      ...prev,
-      [folder]: prev[folder].filter((i) => !urlSet.has(i.url)),
-    }));
-    setSelectedMediaUrls((prev) => prev.filter((u) => !urlSet.has(u)));
-    setSyncState("syncing");
-    pushToast("ok", `Deleted ${items.length} file${items.length > 1 ? "s" : ""}`);
-
-    try {
-      const results = await Promise.all(
-        items.map((item) =>
-          fetch("/api/media", {
-            method: "DELETE",
-            headers: {
-              "Content-Type": "application/json",
-              "x-admin-key": adminKey,
-            ...(authUser ? { "x-admin-user": authUser } : {}),
-            },
-            body: JSON.stringify({ url: item.url }),
-          })
-        )
-      );
-      if (results.some((r) => !r.ok)) {
-        setAllMedia((prev) => ({ ...prev, [folder]: prevFolder }));
-        setSyncState("error");
-        pushToast("err", "Some files could not be deleted.");
-        return;
-      }
-      setSyncState("idle");
-    } catch {
-      setAllMedia((prev) => ({ ...prev, [folder]: prevFolder }));
-      setSyncState("error");
-      pushToast("err", "Network error deleting files.");
+  const deleteFiles = async (items: BlobItem[], folder: MediaFolder) => {
+    if (!signedIn || items.length === 0) return;
+    if (items.some(item => usageMap.has(item.url))) {
+      pushToast("err","Remove image references before deleting these files.");
+      return;
     }
+    if (!window.confirm(`Permanently delete ${items.length} unused file(s)?`)) return;
+    setSyncState("syncing");
+    const removed = new Set<string>();
+    for (let offset = 0; offset < items.length; offset += 4) {
+      await Promise.all(items.slice(offset,offset+4).map(async item => {
+        const result = await fetch("/api/media", {
+          method:"DELETE", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({url:item.url}),
+        }).catch(() => null);
+        if (result?.ok) removed.add(item.url);
+      }));
+    }
+    setAllMedia(prev => ({...prev,[folder]:prev[folder].filter(item => !removed.has(item.url))}));
+    setSelectedMediaUrls(prev => prev.filter(url => !removed.has(url)));
+    const failed = items.length - removed.size;
+    setSyncState(failed ? "error" : "idle");
+    pushToast(failed ? "err" : "ok", failed ? `Deleted ${removed.size}. Could not confirm ${failed}. Refresh before retrying.` : `Deleted ${removed.size} file(s).`);
   };
 
   const handleAssignFromLibrary = (
@@ -1164,7 +1050,6 @@ export default function AdminCMSPage() {
       const prev = teamDraft;
       const next = teamDraft.map((m) => (m.id === targetId ? { ...m, image: url } : m));
       setAssignModal(null);
-      syncLegacyAssignment("team", targetId, url);
       void optimisticSave("teamMembers", next, prev, `Assigned photo to ${targetName}`, {
         applyLocal: setTeamDraft,
         allowUndo: true,
@@ -1173,7 +1058,6 @@ export default function AdminCMSPage() {
       const prev = eventsDraft;
       const next = eventsDraft.map((ev) => (ev.id === targetId ? { ...ev, image: url } : ev));
       setAssignModal(null);
-      syncLegacyAssignment("events", targetId, url);
       void optimisticSave("events", next, prev, `Assigned poster to ${targetName}`, {
         applyLocal: setEventsDraft,
         allowUndo: true,
@@ -1196,15 +1080,10 @@ export default function AdminCMSPage() {
     setSigningIn(true);
     setAuthError(null);
     try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        "x-admin-key": cleanKey,
-      };
-      if (cleanName) headers["x-admin-user"] = cleanName;
-      const res = await fetch("/api/content", {
+      const res = await fetch("/api/auth/login", {
         method: "POST",
-        headers,
-        body: JSON.stringify({ action: "authCheck" }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: cleanKey, user: cleanName }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -1212,23 +1091,8 @@ export default function AdminCMSPage() {
         setSigningIn(false);
         return;
       }
-      try {
-        sessionStorage.setItem("elite_admin_key", cleanKey);
-        if (cleanName) {
-          sessionStorage.setItem("elite_admin_user", cleanName);
-          localStorage.setItem("elite_saved_member_name", cleanName);
-        } else {
-          sessionStorage.removeItem("elite_admin_user");
-        }
-      } catch {
-        // ignore storage errors in private mode
-      }
-      if (json.session) setAuthSession(json.session as AuthSessionInfo);
-      if (Array.isArray(json.adminUsers)) setRoleUsers(json.adminUsers as PublicAdminUser[]);
-      setAuthUser(cleanName);
-      setAdminKey(cleanKey);
       setKeyInput("");
-      setAuthError(null);
+      window.location.replace("/admin");
     } catch {
       setAuthError("Network error while signing in. Please try again.");
     } finally {
@@ -1236,19 +1100,22 @@ export default function AdminCMSPage() {
     }
   };
 
-  const handleSignOut = () => {
-    sessionStorage.removeItem("elite_admin_key");
-    sessionStorage.removeItem("elite_admin_user");
-    setAdminKey("");
-    setAuthUser("");
-    setAuthSession(null);
-    setRoleUsers([]);
-    setPreviewAsUser(null);
-    setTab("overview");
-    setAuthError(null);
+  const handleSignOut = async () => {
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error();
+      for (const key of ["elite_admin_scratchpad", "elite_draft_event", "elite_draft_member"]) {
+        sessionStorage.removeItem(key);
+      }
+      sessionStorage.removeItem("elite_active_" + authSession?.id);
+      window.location.replace("/admin");
+    } catch {
+      pushToast("err", "Sign out failed. Check your connection and retry.");
+    }
   };
 
   const copyText = async (text: string, label = "Copied!") => {
+    if (!text.trim()) return pushToast("err", "There is no text to copy yet.");
     try {
       await navigator.clipboard.writeText(text);
       setCopiedUrl(text);
@@ -1290,14 +1157,14 @@ function moveInVisibleList<T extends { id: number }>(
       exportedAt: new Date().toISOString(),
       events: eventsDraft,
       teamMembers: teamDraft,
-      faculty: site.faculty,
-      mediaGallery: site.mediaGallery,
+      faculty: facultyDraft,
+      mediaGallery: mediaGalleryDraft,
       faqs: faqsDraft,
       sponsors: sponsorsDraft,
       features: featuresDraft,
       techStack: stackDraft,
       siteInfo: infoDraft,
-      sitePages: site.sitePages,
+      sitePages: pagesDraft,
       announcement: bannerDraft,
       maintenance: maintenanceDraft,
     };
@@ -1308,15 +1175,6 @@ function moveInVisibleList<T extends { id: number }>(
       "application/json"
     );
     pushToast("ok", `Exported elite-club-backup-${dateStr}.json`);
-  };
-
-  const handleExportSectionJson = (section: string, data: unknown) => {
-    downloadFile(
-      `elite-club-${section}-${new Date().toISOString().slice(0, 10)}.json`,
-      JSON.stringify({ [section]: data }, null, 2),
-      "application/json"
-    );
-    pushToast("ok", `Exported ${section}.json`);
   };
 
   const handleExportTeamCsv = () => {
@@ -1350,7 +1208,7 @@ function moveInVisibleList<T extends { id: number }>(
     const rows = eventsDraft.map((ev) => [
       ev.title,
       ev.type,
-      ev.isDraft ? "Draft" : ev.isPast ? "Past" : "Upcoming",
+      ev.isDraft ? "Draft" : isPastEvent(ev, campusToday) ? "Past" : "Upcoming",
       ev.date,
       ev.time,
       ev.venue || ev.location || "",
@@ -1361,18 +1219,6 @@ function moveInVisibleList<T extends { id: number }>(
     const csv = [headers, ...rows].map((r) => r.map(toCsvCell).join(",")).join("\n");
     downloadFile(`elite-club-events-${new Date().toISOString().slice(0, 10)}.csv`, csv, "text/csv");
     pushToast("ok", "Exported events CSV.");
-  };
-
-  const handleExportPartnersCsv = () => {
-    const headers = ["Name", "Tier", "Logo URL", "Website"];
-    const rows = sponsorsDraft.map((s) => [s.name, s.tier, s.logo || "", s.website || ""]);
-    const csv = [headers, ...rows].map((r) => r.map(toCsvCell).join(",")).join("\n");
-    downloadFile(
-      `elite-club-partners-${new Date().toISOString().slice(0, 10)}.csv`,
-      csv,
-      "text/csv"
-    );
-    pushToast("ok", "Exported partners CSV.");
   };
 
   const handleExportLogCsv = () => {
@@ -1417,15 +1263,17 @@ function moveInVisibleList<T extends { id: number }>(
   };
 
   const handleConfirmImport = async () => {
-    if (!importPreview || !adminKey) return;
+    if (!importPreview || !signedIn) return;
+    if (Object.values(dirtyTabs).some(Boolean) || editingEvent || editingMember) {
+      pushToast("err", "Save or discard open edits before restoring a backup.");
+      return;
+    }
     setSyncState("syncing");
     try {
       const res = await fetch("/api/content", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-key": adminKey,
-            ...(authUser ? { "x-admin-user": authUser } : {}),
         },
         body: JSON.stringify({
           action: "import",
@@ -1488,7 +1336,7 @@ function moveInVisibleList<T extends { id: number }>(
   };
 
   const handleAutoArchivePast = () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = campusToday;
     let count = 0;
     const prev = eventsDraft;
     const next = eventsDraft.map((ev) => {
@@ -1511,59 +1359,38 @@ function moveInVisibleList<T extends { id: number }>(
     );
   };
 
-  const handleClearLog = async () => {
-    if (!adminKey || !window.confirm("Clear all activity log history?")) return;
-    const prevLog = site.activityLog;
-    site.patchSection("activityLog", []);
-    try {
-      const res = await fetch("/api/content", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-admin-key": adminKey,
-          ...(authUser ? { "x-admin-user": authUser } : {}),
-        },
-        body: JSON.stringify({ action: "clearLog" }),
-      });
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        site.patchSection("activityLog", prevLog);
-        pushToast("err", err.error || "Failed to clear log.");
-        return;
-      }
-      pushToast("ok", "Activity log cleared.");
-    } catch {
-      site.patchSection("activityLog", prevLog);
-      pushToast("err", "Failed to clear log.");
-    }
-  };
-
   // --- SIGN-IN SCREEN ---
-  if (!adminKey) {
+  if (!signedIn) {
     return (
-      <main className="min-h-[100dvh] w-full bg-[#F4F7FC] crav-grain flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white border-2 border-[#091529] rounded-3xl shadow-[8px_8px_0px_0px_#091529] p-7 sm:p-8">
-          <div className="flex items-center gap-3 mb-5">
-            <div className="w-12 h-12 rounded-2xl bg-[#1246B5] text-[#F2A900] border-2 border-[#091529] shadow-[3px_3px_0px_0px_#091529] flex items-center justify-center shrink-0">
-              {loginMode === "member" ? <FaUserShield className="w-5 h-5" /> : <FaLock className="w-4 h-4" />}
-            </div>
-            <div>
-              <h1 className="font-display text-3xl uppercase text-[#091529] leading-none tracking-wide">
-                Elite Club <span className="text-[#1246B5]">{loginMode === "member" ? "Member" : "Admin"}</span>
-              </h1>
-              <p className="text-xs text-[#43526B] font-medium mt-0.5">
-                {loginMode === "member"
-                  ? "Sign in with your assigned Member Name & Password."
-                  : "Owner master key login."}
-              </p>
-            </div>
+      <div className="ac-login">
+        <div className="ac-welcome">
+          <Link href="/"><Layers size={28}/> Elite Club</Link>
+          <div className="ac-art" aria-hidden="true">
+            <svg viewBox="0 0 480 320" fill="none">
+              <defs><linearGradient id="panel" x2="1" y2="1"><stop stopColor="#92bdff"/><stop offset="1" stopColor="#3554fa"/></linearGradient></defs>
+              {[82,41,0].map((y,i) => <g key={i} transform={`translate(0 ${y})`}>
+                <path d="M60 112 240 16 420 112V127L240 224 60 127Z" fill="#233fbd" stroke="#a4c9ff" strokeWidth="2"/>
+                <path d="M60 112 240 16 420 112 240 209Z" fill={i===2?"url(#panel)":"#23377c"} stroke="#a4c9ff" strokeWidth="2"/>
+                <path d="M240 209V224" stroke="#a4c9ff" strokeWidth="2"/>
+              </g>)}
+              <path d="M147 111 247 58 330 102 305 116 250 87 236 95 281 119 258 131 213 107 198 115 253 144 228 157Z" fill="white"/>
+              <g stroke="#70edda" strokeWidth="3"><path d="M54 34V70M36 52H72M406 230V268M387 249H425"/><circle cx="407" cy="46" r="7"/><circle cx="91" cy="255" r="6"/></g>
+            </svg>
           </div>
-
+          <div><small>AIKTC · ECS</small><h2>Website admin</h2><p>Manage content, events and memberships.</p></div>
+        </div>
+        <div className="ac-form">
+          <div className="ac-login-title">
+            <span>{loginMode === "member" ? <FaUserShield/> : <FaLock/>}</span>
+            <h1>Welcome back</h1>
+            <p>{loginMode === "member" ? "Use your assigned team account to sign in." : "Sign in with your administrator key."}</p>
+          </div>
           {/* Segmented Mode Switcher */}
-          <div className="grid grid-cols-2 gap-1.5 p-1 mb-5 rounded-2xl bg-[#E4ECFA] border-2 border-[#091529]">
+          <div className="ac-modes grid grid-cols-2 gap-1.5 p-1 mb-5 rounded-2xl bg-[#E4ECFA] border-2 border-[#091529]">
             <button
-              type="button"
+              aria-pressed={loginMode === "member"} type="button"
               onClick={() => {
+                if (loginMode !== "member") {setShowPwd(false);setKeyInput("");}
                 setLoginMode("member");
                 setAuthError(null);
               }}
@@ -1576,8 +1403,9 @@ function moveInVisibleList<T extends { id: number }>(
               Team Member
             </button>
             <button
-              type="button"
+              aria-pressed={loginMode === "owner"} type="button"
               onClick={() => {
+                if (loginMode !== "owner") {setShowPwd(false);setKeyInput("");}
                 setLoginMode("owner");
                 setAuthError(null);
               }}
@@ -1594,10 +1422,10 @@ function moveInVisibleList<T extends { id: number }>(
           <form onSubmit={handleSignIn} className="space-y-4">
             {loginMode === "member" && (
               <div>
-                <label className="block text-xs font-extrabold uppercase tracking-wider text-[#091529] mb-1.5">
+                <label htmlFor="login-username" className="block text-xs font-extrabold uppercase tracking-wider text-[#091529] mb-1.5">
                   Member Name or Email
                 </label>
-                <input
+                <input id="login-username"
                   type="text"
                   value={memberNameInput}
                   onChange={(e) => setMemberNameInput(e.target.value)}
@@ -1610,11 +1438,11 @@ function moveInVisibleList<T extends { id: number }>(
             )}
 
             <div>
-              <label className="block text-xs font-extrabold uppercase tracking-wider text-[#091529] mb-1.5">
+              <label htmlFor="login-current-password" className="block text-xs font-extrabold uppercase tracking-wider text-[#091529] mb-1.5">
                 {loginMode === "member" ? "Assigned Password" : "Owner Admin Password"}
               </label>
               <div className="relative">
-                <input
+                <input id="login-current-password"
                   type={showPwd ? "text" : "password"}
                   value={keyInput}
                   onChange={(e) => setKeyInput(e.target.value)}
@@ -1627,7 +1455,7 @@ function moveInVisibleList<T extends { id: number }>(
                   type="button"
                   onClick={() => setShowPwd((v) => !v)}
                   aria-label={showPwd ? "Hide password" : "Show password"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#43526B] hover:text-[#091529] cursor-pointer"
+                  className="absolute right-0 top-1/2 -translate-y-1/2 grid size-11 place-items-center text-[#43526B] hover:text-[#091529] cursor-pointer"
                 >
                   {showPwd ? <FaEyeSlash className="w-4 h-4" /> : <FaEye className="w-4 h-4" />}
                 </button>
@@ -1644,7 +1472,7 @@ function moveInVisibleList<T extends { id: number }>(
           </form>
 
           {authError && (
-            <p className="mt-4 text-xs text-red-800 bg-red-50 border-2 border-red-600 rounded-xl px-3.5 py-2.5 font-semibold">
+            <p role="alert" className="mt-4 text-xs text-red-800 bg-red-50 border-2 border-red-600 rounded-xl px-3.5 py-2.5 font-semibold">
               {authError}
             </p>
           )}
@@ -1660,57 +1488,67 @@ function moveInVisibleList<T extends { id: number }>(
               href="/member-login"
               className="text-[#1246B5] hover:underline"
             >
-              Dedicated Member URL ↗
+              Team sign-in page ↗
             </Link>
           </div>
         </div>
-      </main>
+      </div>
     );
   }
 
-    // Computed Metrics
-  const upcomingEventsCount = eventsDraft.filter((e) => !e.isPast && !e.isDraft).length;
+  // Computed Metrics
+  const upcomingEventsCount = eventsDraft.filter((e) => !isPastEvent(e, campusToday) && !e.isDraft).length;
   const draftEventsCount = eventsDraft.filter((e) => e.isDraft).length;
-  const pastEventsCount = eventsDraft.filter((e) => e.isPast && !e.isDraft).length;
+  const pastEventsCount = eventsDraft.filter((e) => isPastEvent(e, campusToday) && !e.isDraft).length;
   const membersMissingPhoto = teamDraft.filter((m) => !m.image?.trim()).length;
   const eventsMissingPoster = eventsDraft.filter((e) => !e.image?.trim()).length;
   const eventsMissingLink = eventsDraft.filter(
-    (e) => !e.isPast && (!e.registrationLink || e.registrationLink === "#")
+    (e) => !isPastEvent(e, campusToday) && !e.clubRegistration && !registrationUrl(e.registrationLink)
   ).length;
-  const totalSpots = eventsDraft.reduce((acc, e) => acc + (e.spots ?? e.capacity ?? 0), 0);
-  const totalRegistered = eventsDraft.reduce((acc, e) => acc + (e.registered || 0), 0);
+  const totalSpots = eventsDraft.filter(event => !event.isDraft).reduce((acc, e) => acc + (e.spots ?? e.capacity ?? 0), 0);
+  const totalRegistered = eventsDraft.filter(event => !event.isDraft).reduce((acc, e) => acc + (e.registered || 0), 0);
   const fillPct = totalSpots > 0 ? Math.min(100, Math.round((totalRegistered / totalSpots) * 100)) : 0;
   const eventsBytes = allMedia.events.reduce((a, b) => a + b.size, 0);
   const teamBytes = allMedia.team.reduce((a, b) => a + b.size, 0);
   const totalMediaCount = allMedia.events.length + allMedia.team.length;
   const bannerExpiry = getExpiryStatus(bannerDraft.expiresAt, nowMs);
 
+  if (site.editorStatus !== "ready") {
+    return <div className="mx-auto mt-20 max-w-md rounded-2xl border-2 border-[#091529] bg-white p-6">
+      <h1 className="font-display text-3xl">Elite Admin</h1>
+      {site.editorStatus === "failed" ? <>
+        <p role="alert" className="my-4">Could not load your editor data. Editing is paused to protect saved drafts.</p>
+        <button className="club-button primary" onClick={() => window.location.reload()}>Retry</button>
+        <button className="ml-4 underline" onClick={handleSignOut}>Sign out</button>
+      </> : <p role="status">Loading editor data…</p>}
+    </div>;
+  }
+
   const navItems: {
     id: SectionTab;
     label: string;
-    count?: number;
     icon: typeof FaThLarge;
     dirty?: boolean;
   }[] = [
     { id: "overview", label: "Overview", icon: FaThLarge },
-    { id: "workspace", label: "Workspace", count: computeReadinessScore({ events: eventsDraft, teamMembers: teamDraft, faqs: faqsDraft, sponsors: sponsorsDraft, siteInfo: infoDraft }), icon: FaRocket },
-    { id: "events", label: "Events", count: eventsDraft.length, icon: FaCalendarAlt },
-    { id: "team", label: "Team", count: teamDraft.length, icon: FaUsers },
-    { id: "faculty", label: "Faculty", count: facultyDraft.length, icon: FaChalkboardTeacher },
-    { id: "passes", label: "Passes", count: undefined, icon: FaIdBadge },
-    { id: "media", label: "Media Uploads", count: totalMediaCount, icon: FaImage },
-    { id: "showcase", label: "Media Tab", count: mediaGalleryDraft.length, icon: FaPhotoVideo },
+    { id: "events", label: "Events", icon: FaCalendarAlt },
+    { id: "team", label: "Team", icon: FaUsers },
+    { id: "faculty", label: "Faculty", icon: FaChalkboardTeacher },
+    { id: "discover", label: "Student hub", icon: FaLayerGroup },
+    { id: "passes", label: "Passes", icon: FaIdBadge },
+    { id: "media", label: "Image library", icon: FaImage },
+    { id: "showcase", label: "Public gallery", icon: FaPhotoVideo },
     { id: "banner", label: "Banner", icon: FaBullhorn, dirty: dirtyTabs.banner },
-    { id: "faqs", label: "FAQs", count: faqsDraft.length, icon: FaQuestionCircle, dirty: dirtyTabs.faqs },
-    { id: "partners", label: "Partners", count: sponsorsDraft.length, icon: FaBuilding, dirty: dirtyTabs.partners },
-    { id: "tracks", label: "Tracks", count: featuresDraft.length, icon: FaLayerGroup, dirty: dirtyTabs.tracks },
+    { id: "faqs", label: "FAQs", icon: FaQuestionCircle, dirty: dirtyTabs.faqs },
+    { id: "partners", label: "Partners", icon: FaBuilding, dirty: dirtyTabs.partners },
+    { id: "tracks", label: "Tracks", icon: FaLayerGroup, dirty: dirtyTabs.tracks },
     { id: "info", label: "Club Info", icon: FaInfoCircle, dirty: dirtyTabs.info },
     { id: "pages", label: "Site Pages", icon: FaGlobe, dirty: dirtyTabs.pages },
-    { id: "roles", label: "Roles", count: roleUsers.length, icon: FaUserShield },
-    { id: "backup", label: "Backup", icon: FaDatabase },
+    { id: "roles", label: "Roles", icon: FaUserShield },
+    { id: "backup", label: "Backup & setup", icon: FaDatabase },
   ];
 
-  const effectiveIsOwner = previewAsUser ? false : authSession ? authSession.isOwner : true;
+  const effectiveIsOwner = previewAsUser ? false : authSession ? authSession.isOwner : false;
   const effectiveAllowed: RolePermissionKey[] = previewAsUser
     ? previewAsUser.allowedSections
     : authSession
@@ -1731,7 +1569,8 @@ function moveInVisibleList<T extends { id: number }>(
         "maintenance",
       ];
   const effectiveDraftOnly = previewAsUser ? previewAsUser.draftOnly : Boolean(authSession?.draftOnly);
-  const effectiveReadOnly = previewAsUser ? previewAsUser.readOnly : Boolean(authSession?.readOnly);
+  const exportAllowed = effectiveIsOwner || Boolean(previewAsUser ? previewAsUser.canExport : authSession?.canExport);
+  const effectiveReadOnly = Boolean(previewAsUser || authSession?.readOnly);
   const effectiveRoleLabel = previewAsUser
     ? previewAsUser.roleLabel
     : authSession?.roleLabel || "Owner";
@@ -1741,8 +1580,8 @@ function moveInVisibleList<T extends { id: number }>(
 
   const canAccessTab = (t: SectionTab): boolean => {
     if (effectiveIsOwner) return true;
-    if (t === "overview" || t === "workspace") return true;
-    if (t === "roles" || t === "backup") return false;
+    if (t === "overview") return true;
+    if (t === "roles" || t === "discover" || t === "passes" || t === "backup") return false;
     if (t === "events") return effectiveAllowed.includes("events");
     if (t === "team") return effectiveAllowed.includes("teamMembers");
     if (t === "faculty") return effectiveAllowed.includes("faculty");
@@ -1759,7 +1598,106 @@ function moveInVisibleList<T extends { id: number }>(
     return false;
   };
 
+  function setTab(next: SectionTab) {
+    if (!canAccessTab(next)) {
+      pushToast("info", "This section is unavailable for your role.");
+      return false;
+    }
+    selectTab(next);
+    if (!previewAsUser) {
+      try {sessionStorage.setItem("elite_active_" + authSession?.id, next);} catch {}
+    }
+    setQuickJumpOpen(false);
+    setQuickJumpQuery("");
+    window.scrollTo({top: 0, behavior: "instant"});
+    return true;
+  }
+
+  const canDeleteMedia = !effectiveReadOnly && (effectiveIsOwner || !!authSession?.canDelete);
+  const canAssignTeam = !effectiveReadOnly && canAccessTab("team");
+  const canAssignEvent = !effectiveReadOnly && canAccessTab("events");
   const visibleNavItems = navItems.filter((item) => canAccessTab(item.id));
+
+  const destinations: {label: string; sections: SectionTab[]}[] = [
+    {label:"Overview", sections:["overview"]},
+    {label:"Events", sections:["events"]},
+    {label:"People", sections:["team", "faculty", "passes"]},
+    {label:"Student hub", sections:["discover"]},
+    {label:"Media", sections:["showcase", "media"]},
+    {label:"Website", sections:["pages", "banner", "faqs"]},
+    {label:"Club", sections:["info", "tracks", "partners"]},
+    {label:"Admin", sections:["roles", "backup"]},
+  ];
+  const navigation = destinations.flatMap(({label, sections}) => {
+    const items = sections.flatMap(id => visibleNavItems.filter(item => item.id === id));
+    if (!items.length) return [];
+    const current = items.find(item => item.id === tab);
+    return [{...items[0], label:items.length === 1 ? items[0].label : label,
+      items, current, dirty:items.some(item => item.dirty)}];
+  });
+  const activeGroup = navigation.find(group => group.current);
+
+  function startEvent() {
+    if (!setTab("events")) return;
+    const savedDraft = (() => {
+      try {
+        const raw = sessionStorage.getItem("elite_draft_event");
+        return raw ? (JSON.parse(raw) as Event) : null;
+      } catch {
+        return null;
+      }
+    })();
+    if (
+      savedDraft &&
+      !eventsDraft.some((e) => e.id === savedDraft.id) &&
+      window.confirm(`Resume unsaved draft "${savedDraft.title}"?`)
+    ) {
+      setEditingEvent(savedDraft);
+      return;
+    }
+    setEditingEvent({
+      id: Date.now(),
+      title: "",
+      date: "",
+      time: "10:00 AM - 01:00 PM",
+      venue: "",
+      type: "Workshop",
+      description: "",
+      registrationLink: "",
+      image: "",
+      spots: 60,
+      registered: 0,
+      isPast: false,
+      isDraft: true,
+    });
+  }
+
+  function startMember() {
+    if (!setTab("team")) return;
+    try {
+      const draft = JSON.parse(sessionStorage.getItem("elite_draft_member") || "null");
+      if (Number.isSafeInteger(draft?.id) && typeof draft.name === "string" &&
+          draft.name.trim() && !teamDraft.some(member => member.id === draft.id) &&
+          window.confirm("Resume your unsaved new member profile?")) {
+        setEditingMember(draft);
+        return;
+      }
+    } catch {
+      // Storage may be unavailable.
+    }
+    setEditingMember({
+      id: Date.now(),
+      name: "",
+      role: "Core Member",
+      department: "Electronics & Computer Science Engineering",
+      year: "Third Year",
+      image: "",
+      bio: "",
+      gradient: "from-[#1246B5] to-[#2E6FF2]",
+      isLead: false,
+      generation: 2,
+    });
+  }
 
   const filteredFaqs = faqsDraft.filter((f) => {
     const q = faqSearch.trim().toLowerCase();
@@ -1778,10 +1716,14 @@ function moveInVisibleList<T extends { id: number }>(
   });
 
   const qjQuery = quickJumpQuery.trim().toLowerCase();
-  const qjEvents = eventsDraft
+  const matchingSections = visibleNavItems.filter(item => [item.label, destinations.find(group => group.sections.includes(item.id))?.label,
+    item.id === "media" ? "uploads files" : item.id === "showcase" ? "media tab photos" :
+    item.id === "backup" ? "restore setup deployment" : item.id === "banner" ? "announcement maintenance" :
+    item.id === "discover" ? "projects resources opportunities achievements" : ""].join(" ").toLowerCase().includes(qjQuery));
+  const qjEvents = (canAccessTab("events") ? eventsDraft : [])
     .filter((e) => !qjQuery || e.title.toLowerCase().includes(qjQuery))
     .slice(0, 5);
-  const qjTeam = teamDraft
+  const qjTeam = (canAccessTab("team") ? teamDraft : [])
     .filter(
       (m) =>
         !qjQuery ||
@@ -1805,7 +1747,7 @@ function moveInVisibleList<T extends { id: number }>(
     eventTypeFilter !== "All" ||
     eventSort !== "custom";
   const hasTeamFilters =
-    Boolean(teamSearch.trim()) || teamGenFilter !== 2 || teamSort !== "custom";
+    Boolean(teamSearch.trim()) || teamYearFilter !== "All" || teamGenFilter !== 2 || teamSort !== "custom";
   const hasMediaFilters =
     Boolean(mediaSearch.trim()) ||
     mediaExtFilter !== "all" ||
@@ -1813,169 +1755,80 @@ function moveInVisibleList<T extends { id: number }>(
     mediaSort !== "newest";
 
   return (
-    <main className={`min-h-[100dvh] crav-grain pt-6 pb-28 px-4 transition-colors ${darkAdmin ? "bg-[#091529]/95" : "bg-[#F4F7FC]"}`}>
-      <div className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-6 items-start">
-        {/* Sidebar */}
-        <aside
-          className={`w-full shrink-0 bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-3 lg:sticky lg:top-6 transition-all ${
-            sidebarCompact ? "lg:w-20" : "lg:w-64"
-          }`}
-        >
-          <div className="px-2 py-2 mb-2 border-b-2 border-[#091529]/10 flex items-center justify-between gap-2">
-            {!sidebarCompact && (
-              <div className="min-w-0">
-                <h1 className="font-display text-2xl uppercase text-[#091529] leading-none tracking-wide truncate">
-                  Elite <span className="text-[#1246B5]">Admin</span>
-                </h1>
-                <p className="text-[11px] font-semibold mt-0.5 flex items-center gap-1.5">
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      syncState === "syncing"
-                        ? "bg-[#F2A900] animate-pulse"
-                        : syncState === "error"
-                        ? "bg-red-500"
-                        : "bg-[#0E7C94]"
-                    }`}
-                  />
-                  <span className="text-[#43526B]">
-                    {syncState === "syncing"
-                      ? "Syncing..."
-                      : syncState === "error"
-                      ? "Sync error"
-                      : "All saved"}
-                  </span>
-                </p>
-              </div>
-            )}
-            <div className="flex items-center gap-1">
-              {!sidebarCompact && (
-                <>
-                  <button
-                    onClick={() => setQuickJumpOpen(true)}
-                    title="Quick jump (Ctrl+K)"
-                    className="px-2 py-1 rounded-lg border-2 border-[#091529]/20 bg-[#F4F7FC] text-[10px] font-extrabold text-[#091529] hover:border-[#1246B5] cursor-pointer"
-                  >
-                    ⌘K
-                  </button>
-                  <button
-                    onClick={() => setShortcutsOpen(true)}
-                    title="Keyboard shortcuts (?)"
-                    className="px-2 py-1 rounded-lg border-2 border-[#091529]/20 bg-[#F4F7FC] text-[10px] font-extrabold text-[#091529] hover:border-[#1246B5] cursor-pointer"
-                  >
-                    ?
-                  </button>
-                  <button
-                    onClick={() => {
-                      const next = !darkAdmin;
-                      setDarkAdmin(next);
-                      try { localStorage.setItem("elite_admin_dark", next ? "1" : "0"); } catch {}
-                    }}
-                    title="Toggle dark canvas"
-                    className="px-2 py-1 rounded-lg border-2 border-[#091529]/20 bg-[#F4F7FC] text-[10px] font-extrabold text-[#091529] hover:border-[#1246B5] cursor-pointer"
-                  >
-                    {darkAdmin ? "☀" : "☾"}
-                  </button>
-                </>
-              )}
-              <button
-                onClick={() => setSidebarCompact((c) => !c)}
-                title={sidebarCompact ? "Expand sidebar" : "Collapse sidebar"}
-                className="hidden lg:inline-flex p-1.5 rounded-lg border-2 border-[#091529]/15 bg-[#F4F7FC] text-[#091529] hover:border-[#1246B5] cursor-pointer"
-              >
-                {sidebarCompact ? (
-                  <FaChevronRight className="w-3 h-3" />
-                ) : (
-                  <FaChevronLeft className="w-3 h-3" />
-                )}
-              </button>
-            </div>
+    <div className={`ac-root ${darkAdmin ? "ac-dark" : ""} ${sidebarCompact ? "ac-small" : ""}`}>
+      <div className="ac-layout">
+        <aside className="ac-side">
+          <div className="ac-brand">
+            <Link href="/" title="Elite Club home" aria-label="Elite Club home"><Layers size={23}/></Link>
+            {!sidebarCompact && <h1>Elite Club <small>Administration</small></h1>}
+            <button className="ac-collapse" aria-label={sidebarCompact ? "Expand sidebar" : "Collapse sidebar"}
+              title={sidebarCompact ? "Expand sidebar" : "Collapse sidebar"}
+              onClick={() => setSidebarCompact(value => !value)}>
+              {sidebarCompact ? <FaChevronRight/> : <FaChevronLeft/>}
+            </button>
+            <button className="ac-phone" onClick={handleSignOut}><FaSignOutAlt/> Sign out</button>
           </div>
-
-          <nav className="flex lg:flex-col gap-1 overflow-x-auto pb-1 lg:pb-0">
-            {visibleNavItems.map((item) => {
-              const Icon = item.icon;
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setTab(item.id)}
-                  title={item.label}
-                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                    active
-                      ? "bg-[#1246B5] text-[#F4F7FC] border-2 border-[#091529] shadow-[2px_2px_0px_0px_#091529]"
-                      : "text-[#091529] border-2 border-transparent hover:bg-[#E4ECFA]"
-                  } ${sidebarCompact ? "lg:justify-center lg:px-2" : ""}`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    {!sidebarCompact && item.label}
-                    {item.dirty && <span className="w-2 h-2 rounded-full bg-[#F2A900]" />}
-                  </span>
-                  {!sidebarCompact && item.count !== undefined && (
-                    <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded-md ${
-                        active
-                          ? "bg-[#F2A900] text-[#091529] font-extrabold"
-                          : "bg-[#E4ECFA] text-[#1D2F4F] font-bold"
-                      }`}
-                    >
-                      {item.count}
-                    </span>
-                  )}
+          <select className="ac-picker" aria-label="Admin section" value={tab}
+            onChange={event => setTab(event.target.value as SectionTab)}>
+            {navigation.map(group => <optgroup key={group.id} label={group.label}>
+              {group.items.map(item => <option key={item.id} value={item.id}>
+                {item.label}{item.dirty ? " •" : ""}
+              </option>)}
+            </optgroup>)}
+          </select>
+          <nav aria-label="Admin sections">
+            {navigation.map(group => {
+              const Icon = group.icon;
+              return <div key={group.id}>
+                <button title={group.label} aria-label={group.label} aria-current={group.current ? "page" : undefined}
+                  onClick={() => setTab(group.current?.id ?? group.id)}>
+                  <Icon/>{!sidebarCompact && group.label}
+                  {group.dirty && <i aria-label="Unsaved changes"/>}
                 </button>
-              );
+              </div>;
             })}
           </nav>
-
-          <div className="mt-3 pt-3 border-t-2 border-[#091529]/10 space-y-2">
-            {!sidebarCompact && (
-              <div className="px-3 flex flex-wrap gap-2 text-[11px] font-bold text-[#43526B]">
-                <a href="/" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
-                  Home
-                </a>
-                <a href="/events" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
-                  Events
-                </a>
-                <a href="/team" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
-                  Team
-                </a>
-                <a href="/faculty" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
-                  Faculty
-                </a>
-                <a href="/media" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
-                  Media
-                </a>
-                <a href="/contact" target="_blank" rel="noopener noreferrer" className="hover:text-[#1246B5] underline">
-                  Contact
-                </a>
-                <a href="/admin" target="_blank" rel="noopener noreferrer" className="text-[#1246B5] hover:underline">
-                  Open in New Tab ↗
-                </a>
-              </div>
-            )}
-            <button
-              onClick={handleSignOut}
-              title="Sign out"
-              className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider text-[#43526B] hover:bg-[#E4ECFA] cursor-pointer ${
-                sidebarCompact ? "lg:justify-center" : ""
-              }`}
-            >
-              <FaSignOutAlt className="w-3.5 h-3.5" />
-              {!sidebarCompact && "Sign out"}
-            </button>
+          <div className="ac-account">
+            <span>{effectiveUserName.charAt(0).toUpperCase()}</span>
+            {!sidebarCompact && <div><strong>{effectiveUserName}</strong><small>{effectiveRoleLabel}</small></div>}
+            <button aria-label="Sign out" title="Sign out" onClick={handleSignOut}><FaSignOutAlt/></button>
           </div>
         </aside>
-
-        {/* Main Content */}
-        <section className="flex-1 min-w-0 w-full space-y-5">
+        <section className="ac-main">
+          <header className="ac-top">
+            <button className="ac-search" aria-label="Search sections, events, members ⌘ K" onClick={() => {setQuickJumpQuery("");setQuickJumpOpen(true);}}>
+              <FaSearch/><span>Search sections, events, members</span><kbd>⌘ K</kbd>
+            </button>
+            <span role="status" className={"ac-sync " + syncState}>
+              {syncState === "syncing" ? "Saving…" : syncState === "error" ? "Save failed" :
+                Object.values(dirtyTabs).some(Boolean) ? "Unsaved changes" : "All saved"}
+            </span>
+            <button title="Keyboard shortcuts" aria-label="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}><Keyboard size={18}/></button>
+            <button title="Toggle dark canvas" aria-label="Toggle dark canvas" aria-pressed={darkAdmin} onClick={() => {
+              setDarkAdmin(!darkAdmin);
+              try {localStorage.setItem("elite_admin_dark", darkAdmin ? "0" : "1");} catch {}
+            }}>{darkAdmin ? <Sun size={18}/> : <Moon size={18}/>}</button>
+            <details className="ac-links"><summary aria-label="View site"><ExternalLink size={15}/> <span>View site</span></summary>
+              <div>{["Home","Events","Team","Faculty","Media","Contact"].map(label =>
+                <a key={label} href={label === "Home" ? "/" : "/" + label.toLowerCase()} target="_blank" rel="noopener noreferrer">{label} ↗</a>)}</div>
+            </details>
+          </header>
+          {activeGroup && activeGroup.items.length > 1 && (
+            <nav className="ac-sections" aria-label={activeGroup.label + " sections"}>
+              {activeGroup.items.map(item => <button key={item.id} aria-label={item.label}
+                aria-current={tab === item.id ? "page" : undefined} onClick={() => setTab(item.id)}>
+                {item.label}{item.dirty && <span aria-label="Unsaved changes"> •</span>}
+              </button>)}
+            </nav>
+          )}
           {/* PREVIEW AS ROLE BANNER */}
           {previewAsUser && (
             <div className="bg-[#F2A900] text-[#091529] border-2 border-[#091529] rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
               <span>
-                Previewing as {previewAsUser.name} ({previewAsUser.roleLabel}) — restricted view active
+                Previewing as {previewAsUser.name} ({previewAsUser.roleLabel}) — read-only preview
               </span>
               <button
-                onClick={() => setPreviewAsUser(null)}
+                onClick={() => { setPreviewAsUser(null); setTab("overview"); }}
                 className="px-3 py-1 rounded-full bg-[#091529] text-[#F2A900] cursor-pointer"
               >
                 Exit Preview
@@ -1991,6 +1844,9 @@ function moveInVisibleList<T extends { id: number }>(
                   {effectiveRoleLabel}
                 </span>
                 <span className="font-bold text-[#091529]">Signed in as {effectiveUserName}</span>
+                {(previewAsUser?.expiresAt ?? authSession?.expiresAt) && (
+                  <span>Access expires {previewAsUser?.expiresAt ?? authSession?.expiresAt}</span>
+                )}
                 {effectiveDraftOnly && (
                   <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
                     Draft-Only (Owner publishes)
@@ -2009,55 +1865,16 @@ function moveInVisibleList<T extends { id: number }>(
           )}
 
           {/* OVERVIEW */}
+          <fieldset disabled={Boolean(previewAsUser)} className="min-w-0">
           {tab === "overview" && (
             <div className="space-y-5">
-              <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h2 className="font-display text-4xl uppercase text-[#091529] leading-none tracking-wide">
-                    Club <span className="text-[#1246B5]">Control Center</span>
-                  </h2>
-                  <p className="text-xs sm:text-sm text-[#43526B] mt-1 font-medium">
-                    Instant optimistic saves ·{" "}
-                    <kbd className="px-1.5 py-0.5 rounded bg-[#E4ECFA] border border-[#091529]/20 text-[11px] font-bold">
-                      ⌘K
-                    </kbd>{" "}
-                    command palette ·{" "}
-                    <kbd className="px-1.5 py-0.5 rounded bg-[#E4ECFA] border border-[#091529]/20 text-[11px] font-bold">
-                      ⌘Z
-                    </kbd>{" "}
-                    undo ·{" "}
-                    <kbd className="px-1.5 py-0.5 rounded bg-[#E4ECFA] border border-[#091529]/20 text-[11px] font-bold">
-                      ⌘S
-                    </kbd>{" "}
-                    save
-                  </p>
-                </div>
+              <div className="ac-heading">
+                <div><h2>Overview</h2><p>{new Date(campusToday+"T12:00:00").toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</p></div>
                 <div className="flex flex-wrap gap-2">
+
                   <button
-                    onClick={handleExportBackup}
-                    className="crav-sticker-sm inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F2A900] text-[#091529] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
-                  >
-                    <FaDownload className="w-3 h-3" /> Backup
-                  </button>
-                  <button
-                    onClick={() => {
-                      setTab("events");
-                      setEditingEvent({
-                        id: Date.now(),
-                        title: "",
-                        date: "",
-                        time: "10:00 AM - 01:00 PM",
-                        venue: "",
-                        type: "Workshop",
-                        description: "",
-                        registrationLink: "",
-                        image: "",
-                        spots: 60,
-                        registered: 0,
-                        isPast: false,
-                        isDraft: true,
-                      });
-                    }}
+                    hidden={!canAccessTab("events") || effectiveReadOnly}
+                    onClick={startEvent}
                     className="crav-sticker-sm inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1246B5] text-[#F4F7FC] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
                   >
                     <FaPlus className="w-3 h-3" /> New Event
@@ -2065,20 +1882,33 @@ function moveInVisibleList<T extends { id: number }>(
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div className="ac-stats">
                 {[
                   { label: "Upcoming", value: upcomingEventsCount, hint: `${draftEventsCount} drafts`, go: "events" as SectionTab },
                   { label: "Past Events", value: pastEventsCount, hint: "Archived", go: "events" as SectionTab },
                   { label: "Spots Filled", value: `${fillPct}%`, hint: `${totalRegistered}/${totalSpots}`, go: "events" as SectionTab },
                   { label: "Team", value: teamDraft.length, hint: `${teamDraft.filter((m) => m.isLead).length} leads`, go: "team" as SectionTab },
-                  { label: "Media", value: totalMediaCount, hint: formatBytes(eventsBytes + teamBytes), go: "media" as SectionTab },
+                  { label: "Media", value: mediaError ? "—" : totalMediaCount, hint: mediaError ? "Unavailable" : formatBytes(eventsBytes + teamBytes), go: "media" as SectionTab },
                   { label: "Banner", value: bannerDraft.enabled ? "LIVE" : "OFF", hint: maintenanceDraft.enabled ? "Maint ON" : "Site open", go: "banner" as SectionTab },
-                ].map((card) => (
+                ].filter(card => canAccessTab(card.go)).map((card) => (
                   <button
                     key={card.label}
-                    onClick={() => setTab(card.go)}
+                    onClick={() => {
+                      if (card.go === "events") {
+                        setEventSearch("");
+                        setEventTypeFilter("All");
+                        setEventFilter(card.label === "Upcoming" ? "upcoming" : card.label === "Past Events" ? "past" : "all");
+                      }
+                      if (card.go === "team") {
+                        setTeamGenFilter("all");
+                        setTeamYearFilter("All");
+                        setTeamSearch("");
+                      }
+                      setTab(card.go);
+                    }}
                     className="text-left bg-white border-2 border-[#091529] rounded-2xl shadow-[4px_4px_0px_0px_#091529] p-4 hover:-translate-y-0.5 transition-transform cursor-pointer"
                   >
+                    <span className="ac-stat-icon">{card.go === "team" ? <FaUsers/> : card.go === "media" ? <FaImage/> : card.go === "banner" ? <FaBullhorn/> : card.label === "Spots Filled" ? <FaIdBadge/> : card.label === "Upcoming" ? <FaCalendarAlt/> : <FaHistory/>}</span>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#43526B]">{card.label}</p>
                     <p className="font-display text-3xl text-[#091529] leading-none mt-1">{card.value}</p>
                     <p className="text-[11px] text-[#1246B5] font-bold mt-1">{card.hint}</p>
@@ -2086,23 +1916,23 @@ function moveInVisibleList<T extends { id: number }>(
                 ))}
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div className="ac-insights">
+                {canAccessTab("events") && <RegistrationChart events={eventsDraft} today={campusToday} open={event => {
+                  setTab("events"); setEventFilter("all"); setEventTypeFilter("All"); setEventSearch(event.title);
+                }}/>}
                 <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-5 space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="font-display text-2xl uppercase text-[#091529] flex items-center gap-2">
                       <FaExclamationTriangle className="w-4 h-4 text-[#F2A900]" />
-                      Health Checks
+                      Needs attention
                     </h3>
-                    <button
-                      onClick={handleAutoArchivePast}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E4ECFA] border border-[#091529]/30 text-[11px] font-bold text-[#091529] hover:bg-[#F2A900] cursor-pointer"
-                    >
-                      <FaArchive className="w-3 h-3" /> Auto-archive past
-                    </button>
+
                   </div>
                   <div className="space-y-2">
-                    <button
+                    <button hidden={!canAccessTab("team")}
                       onClick={() => {
+                        setTeamSearch("");
+                        setTeamYearFilter("All");
                         setTeamGenFilter("missing_photo");
                         setTab("team");
                       }}
@@ -2119,8 +1949,10 @@ function moveInVisibleList<T extends { id: number }>(
                         {membersMissingPhoto}
                       </span>
                     </button>
-                    <button
+                    <button hidden={!canAccessTab("events")}
                       onClick={() => {
+                        setEventSearch("");
+                        setEventTypeFilter("All");
                         setEventFilter("missing_poster");
                         setTab("events");
                       }}
@@ -2137,8 +1969,10 @@ function moveInVisibleList<T extends { id: number }>(
                         {eventsMissingPoster}
                       </span>
                     </button>
-                    <button
+                    <button hidden={!canAccessTab("events")}
                       onClick={() => {
+                        setEventSearch("");
+                        setEventTypeFilter("All");
                         setEventFilter("missing_link");
                         setTab("events");
                       }}
@@ -2155,8 +1989,10 @@ function moveInVisibleList<T extends { id: number }>(
                         {eventsMissingLink}
                       </span>
                     </button>
-                    <button
+                    <button hidden={!canAccessTab("media")}
                       onClick={() => {
+                        setMediaSearch("");
+                        setMediaExtFilter("all");
                         setShowUnusedOnly(true);
                         setTab("media");
                       }}
@@ -2170,26 +2006,22 @@ function moveInVisibleList<T extends { id: number }>(
                   </div>
                 </div>
 
-                <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-5 space-y-3">
+              </div>
+              <div className="ac-insights">
+                {effectiveIsOwner && <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-display text-2xl uppercase text-[#091529] flex items-center gap-2">
                       <FaHistory className="w-4 h-4 text-[#1246B5]" />
-                      Activity Log
+                      Recent activity
                     </h3>
                     <div className="flex items-center gap-2">
                       {site.activityLog.length > 0 && (
                         <>
                           <button
-                            onClick={handleExportLogCsv}
+                            hidden={!exportAllowed} onClick={handleExportLogCsv}
                             className="text-[11px] font-bold text-[#1246B5] hover:underline cursor-pointer"
                           >
                             CSV
-                          </button>
-                          <button
-                            onClick={() => void handleClearLog()}
-                            className="text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
-                          >
-                            Clear
                           </button>
                         </>
                       )}
@@ -2199,11 +2031,11 @@ function moveInVisibleList<T extends { id: number }>(
                     type="text"
                     value={logSearch}
                     onChange={(e) => setLogSearch(e.target.value)}
-                    placeholder="Filter history..."
+                    aria-label="Filter activity history" placeholder="Filter history…"
                     className="w-full px-3 py-1.5 rounded-xl bg-[#F4F7FC] border border-[#091529]/25 text-xs"
                   />
                   {filteredLog.length === 0 ? (
-                    <p className="text-xs text-[#43526B] py-4">No activity recorded yet.</p>
+                    <p className="text-xs text-[#43526B] py-4">{logSearch ? "No matching activity." : "Saved updates will appear here."}</p>
                   ) : (
                     <div className="max-h-48 overflow-y-auto divide-y divide-[#091529]/10">
                       {filteredLog.slice(0, 20).map((entry) => (
@@ -2226,83 +2058,9 @@ function moveInVisibleList<T extends { id: number }>(
                       ))}
                     </div>
                   )}
-                </div>
-              </div>
-
-              <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-display text-2xl uppercase text-[#091529]">
-                    Admin <span className="text-[#1246B5]">Scratchpad</span>
-                  </h3>
-                  <span className="text-[10px] font-bold text-[#43526B]">Saved locally in browser</span>
-                </div>
-                <textarea
-                  rows={3}
-                  value={scratchpad}
-                  onChange={(e) => {
-                    setScratchpad(e.target.value);
-                    try {
-                      localStorage.setItem("elite_admin_scratchpad", e.target.value);
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                  placeholder="Jot down upcoming workshop ideas, reminders, pending poster requests..."
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-medium text-[#091529]"
-                />
-              </div>
+                </div>}
             </div>
-          )}
-
-          {/* ADMIN & TEAM WORKSPACE */}
-          {tab === "workspace" && (
-            <WorkspaceHub
-              adminKey={adminKey}
-              authUser={authUser}
-              events={eventsDraft}
-              teamMembers={teamDraft}
-              faqs={faqsDraft}
-              sponsors={sponsorsDraft}
-              features={featuresDraft}
-              techStack={stackDraft}
-              siteInfo={infoDraft}
-              announcement={bannerDraft}
-              mediaCount={totalMediaCount}
-              isOwner={effectiveIsOwner}
-              userName={effectiveUserName}
-              roleLabel={effectiveRoleLabel}
-              allowedSections={effectiveAllowed}
-              draftOnly={effectiveDraftOnly}
-              readOnly={effectiveReadOnly}
-              canDelete={effectiveIsOwner || (previewAsUser ? previewAsUser.canDelete : Boolean(authSession?.canDelete))}
-              canExport={effectiveIsOwner || (previewAsUser ? previewAsUser.canExport : Boolean(authSession?.canExport))}
-              expiresAt={previewAsUser ? previewAsUser.expiresAt : authSession?.expiresAt}
-              roleUsers={roleUsers}
-              onPublishEvent={(eventId) => {
-                const prev = eventsDraft;
-                const next = eventsDraft.map((e) => (e.id === eventId ? { ...e, isDraft: false } : e));
-                void optimisticSave("events", next, prev, "Published draft event", {
-                  applyLocal: setEventsDraft,
-                  allowUndo: true,
-                });
-              }}
-              onEditEvent={(ev) => {
-                setTab("events");
-                setEditingEvent({ ...ev });
-              }}
-              onNavigateTab={(t) => setTab(t as SectionTab)}
-              onCopyText={(text, label) => void copyText(text, label)}
-              onUpdateEventRegistered={(eventId, nextRegistered) => {
-                const prev = eventsDraft;
-                const next = eventsDraft.map((e) =>
-                  e.id === eventId ? { ...e, registered: nextRegistered } : e
-                );
-                void optimisticSave("events", next, prev, "Synced check-in count", {
-                  applyLocal: setEventsDraft,
-                  allowUndo: true,
-                });
-              }}
-            />
+            </div>
           )}
 
           {/* EVENTS */}
@@ -2314,7 +2072,7 @@ function moveInVisibleList<T extends { id: number }>(
                     Events <span className="text-[#1246B5]">Manager</span>
                   </h2>
                   <p className="text-xs text-[#43526B] mt-1">
-                    Instant delete with Undo, inline title edits, live fill bars, .ics invites &amp; promo copy.
+                    {upcomingEventsCount} upcoming · {draftEventsCount} drafts · {pastEventsCount} past
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -2325,51 +2083,13 @@ function moveInVisibleList<T extends { id: number }>(
                     <FaArchive className="w-3 h-3" /> Auto-archive
                   </button>
                   <button
-                    onClick={handleExportEventsCsv}
+                    hidden={!exportAllowed} onClick={handleExportEventsCsv}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold text-[#091529] hover:bg-[#E4ECFA] cursor-pointer"
                   >
                     <FaFileCsv className="w-3 h-3" /> CSV
                   </button>
                   <button
-                    onClick={() => void resetSection("events", "Events")}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border-2 border-[#091529]/25 bg-white text-xs font-bold text-[#091529] hover:bg-[#E4ECFA] cursor-pointer"
-                  >
-                    <FaUndo className="w-3 h-3" /> Reset
-                  </button>
-                  <button
-                    onClick={() => {
-                      const savedDraft = (() => {
-                        try {
-                          const raw = localStorage.getItem("elite_draft_event");
-                          return raw ? (JSON.parse(raw) as Event) : null;
-                        } catch {
-                          return null;
-                        }
-                      })();
-                      if (
-                        savedDraft &&
-                        !eventsDraft.some((e) => e.id === savedDraft.id) &&
-                        window.confirm(`Resume unsaved draft "${savedDraft.title}"?`)
-                      ) {
-                        setEditingEvent(savedDraft);
-                        return;
-                      }
-                      setEditingEvent({
-                        id: Date.now(),
-                        title: "",
-                        date: "",
-                        time: "10:00 AM - 01:00 PM",
-                        venue: "",
-                        type: "Workshop",
-                        description: "",
-                        registrationLink: "",
-                        image: "",
-                        spots: 60,
-                        registered: 0,
-                        isPast: false,
-                        isDraft: true,
-                      });
-                    }}
+                    onClick={startEvent}
                     className="crav-sticker-sm inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1246B5] text-[#F4F7FC] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
                   >
                     <FaPlus className="w-3 h-3" /> New Event
@@ -2387,7 +2107,7 @@ function moveInVisibleList<T extends { id: number }>(
                     </h3>
                     <button
                       onClick={() => {
-                        localStorage.removeItem("elite_draft_event");
+                        sessionStorage.removeItem("elite_draft_event");
                         setEditingEvent(null);
                       }}
                       className="text-xs font-bold text-[#43526B] hover:text-[#091529] cursor-pointer"
@@ -2399,7 +2119,7 @@ function moveInVisibleList<T extends { id: number }>(
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-bold text-[#091529] mb-1">Title *</label>
-                      <input
+                      <input aria-label="Title *"
                         type="text"
                         value={editingEvent.title}
                         onChange={(e) =>
@@ -2410,7 +2130,7 @@ function moveInVisibleList<T extends { id: number }>(
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-[#091529] mb-1">Type</label>
-                      <select
+                      <select aria-label="Type"
                         value={editingEvent.type}
                         onChange={(e) =>
                           setEditingEvent({ ...editingEvent, type: e.target.value })
@@ -2426,7 +2146,7 @@ function moveInVisibleList<T extends { id: number }>(
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-[#091529] mb-1">Date *</label>
-                      <input
+                      <input aria-label="Date *"
                         type="date"
                         value={editingEvent.date}
                         onChange={(e) =>
@@ -2437,7 +2157,7 @@ function moveInVisibleList<T extends { id: number }>(
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-[#091529] mb-1">Time</label>
-                      <input
+                      <input aria-label="Time"
                         type="text"
                         value={editingEvent.time}
                         onChange={(e) =>
@@ -2460,7 +2180,7 @@ function moveInVisibleList<T extends { id: number }>(
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-[#091529] mb-1">Venue *</label>
-                      <input
+                      <input aria-label="Venue"
                         type="text"
                         list="venue-suggestions"
                         value={editingEvent.venue || ""}
@@ -2478,7 +2198,7 @@ function moveInVisibleList<T extends { id: number }>(
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-xs font-bold text-[#091529] mb-1">Spots</label>
-                        <input
+                        <input aria-label="Spots"
                           type="number"
                           value={editingEvent.spots ?? 60}
                           onChange={(e) =>
@@ -2491,8 +2211,9 @@ function moveInVisibleList<T extends { id: number }>(
                         <label className="block text-xs font-bold text-[#091529] mb-1">
                           Registered
                         </label>
-                        <input
+                        <input aria-label="Registered"
                           type="number"
+                          disabled={editingEvent.clubRegistration}
                           value={editingEvent.registered}
                           onChange={(e) =>
                             setEditingEvent({
@@ -2521,8 +2242,14 @@ function moveInVisibleList<T extends { id: number }>(
                         </button>
                       )}
                     </div>
+                    <label className="flex gap-2 items-center my-2 text-sm font-bold">
+                      <input type="checkbox" checked={!!editingEvent.clubRegistration}
+                        onChange={e => setEditingEvent({ ...editingEvent, spots: editingEvent.spots ?? editingEvent.capacity ?? 60, clubRegistration: e.target.checked })} />
+                      Club registration with QR attendance
+                    </label>
                     <input
                       type="url"
+                      disabled={editingEvent.clubRegistration}
                       value={
                         editingEvent.registrationLink === "#"
                           ? ""
@@ -2543,7 +2270,7 @@ function moveInVisibleList<T extends { id: number }>(
                         {(editingEvent.description || "").length} chars
                       </span>
                     </div>
-                    <textarea
+                    <textarea aria-label="Event description"
                       rows={3}
                       value={editingEvent.description}
                       onChange={(e) =>
@@ -2637,24 +2364,34 @@ function moveInVisibleList<T extends { id: number }>(
 
                   <div className="flex gap-2">
                     <button
-                      disabled={!editingEvent.title.trim() || !editingEvent.date}
+                      disabled={syncState === "syncing" || !editingEvent.title.trim() || !editingEvent.date}
                       onClick={() => {
+                        const link = editingEvent.registrationLink?.trim();
+                        if (editingEvent.clubRegistration && !(Number.isInteger(editingEvent.spots) && Number(editingEvent.spots) > 0)) {
+                          pushToast("err", "Enter a positive number of spots for club registration.");
+                          return;
+                        }
+                        if (!editingEvent.clubRegistration && link && link !== "#" && !registrationUrl(link)) {
+                          pushToast("err", "Enter a valid HTTP or HTTPS registration link, or leave it blank.");
+                          return;
+                        }
                         const prev = eventsDraft;
                         const exists = eventsDraft.some((e) => e.id === editingEvent.id);
                         const next = exists
                           ? eventsDraft.map((e) => (e.id === editingEvent.id ? editingEvent : e))
                           : [editingEvent, ...eventsDraft];
-                        localStorage.removeItem("elite_draft_event");
                         const target = editingEvent;
-                        setEditingEvent(null);
-                        syncLegacyAssignment("events", target.id, target.image || null);
                         void optimisticSave(
                           "events",
                           next,
                           prev,
                           `${exists ? "Updated" : "Added"} event: ${target.title}`,
                           { applyLocal: setEventsDraft, allowUndo: true }
-                        );
+                        ).then(saved => {
+                          if (!saved) return;
+                          setEditingEvent(current => current === target ? null : current);
+                          if (sessionStorage.getItem("elite_draft_event") === JSON.stringify(target)) sessionStorage.removeItem("elite_draft_event");
+                        });
                       }}
                       className="crav-sticker-sm px-5 py-2 rounded-full bg-[#1246B5] text-[#F4F7FC] text-xs font-extrabold uppercase tracking-wider disabled:opacity-50 cursor-pointer"
                     >
@@ -2689,6 +2426,10 @@ function moveInVisibleList<T extends { id: number }>(
                     </button>
                     <button
                       onClick={() => {
+                        if (eventsDraft.some(e => selectedEventIds.includes(e.id) && (!validEventDate(e.date) || e.date < campusToday))) {
+                          pushToast("err", "Set a current or future date for each selected event first.");
+                          return;
+                        }
                         const prev = eventsDraft;
                         const next = eventsDraft.map((e) =>
                           selectedEventIds.includes(e.id) ? { ...e, isPast: false } : e
@@ -2742,7 +2483,7 @@ function moveInVisibleList<T extends { id: number }>(
                     >
                       Delete
                     </button>
-                    <select
+                    <select aria-label="Change selected event types"
                       defaultValue=""
                       onChange={(e) => {
                         const nextType = e.target.value;
@@ -2801,7 +2542,7 @@ function moveInVisibleList<T extends { id: number }>(
                         className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-sm"
                       />
                     </div>
-                    <select
+                    <select aria-label="Sort events"
                       value={eventSort}
                       onChange={(e) => setEventSort(e.target.value as EventSort)}
                       className="px-2.5 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-bold"
@@ -2812,11 +2553,11 @@ function moveInVisibleList<T extends { id: number }>(
                       <option value="registered_desc">Most registered</option>
                       <option value="title_asc">Title A–Z</option>
                     </select>
-                    <div className="flex gap-1">
+                    <div className="flex flex-wrap gap-1">
                       {(["all", "upcoming", "past", "draft", "missing_poster", "missing_link"] as const).map((f) => (
                         <button
                           key={f}
-                          onClick={() => setEventFilter(f)}
+                          aria-pressed={eventFilter === f} onClick={() => setEventFilter(f)}
                           className={`px-2.5 py-1.5 rounded-lg text-xs font-bold capitalize cursor-pointer ${
                             eventFilter === f
                               ? "bg-[#091529] text-[#F2A900]"
@@ -2915,7 +2656,7 @@ function moveInVisibleList<T extends { id: number }>(
                         {visibleEvents.map((ev, visIdx) => (
                           <tr key={ev.id} className="hover:bg-[#F4F7FC]">
                             <td className="p-3">
-                              <input
+                              <input aria-label={`Select ${ev.title}`}
                                 type="checkbox"
                                 checked={selectedEventIds.includes(ev.id)}
                                 onChange={(e) =>
@@ -2935,21 +2676,21 @@ function moveInVisibleList<T extends { id: number }>(
                                 className={`px-2 py-0.5 rounded-full font-bold ${
                                   ev.isDraft
                                     ? "bg-[#F2A900] text-[#091529]"
-                                    : ev.isPast
+                                    : isPastEvent(ev, campusToday)
                                     ? "bg-[#E4ECFA] text-[#43526B]"
                                     : "bg-[#1246B5] text-white"
                                 }`}
                               >
-                                {ev.isDraft ? "Draft" : ev.isPast ? "Past" : "Live"}
+                                {ev.isDraft ? "Draft" : isPastEvent(ev, campusToday) ? "Past" : "Live"}
                               </span>
                             </td>
                             <td className="p-3 font-bold">
                               {ev.registered}/{ev.spots ?? ev.capacity ?? 60}
                             </td>
                             <td className="p-3 text-right whitespace-nowrap space-x-1.5">
-                              {ev.registrationLink && ev.registrationLink !== "#" && (
+                              {(ev.clubRegistration || registrationUrl(ev.registrationLink)) && (
                                 <a
-                                  href={ev.registrationLink}
+                                  href={ev.clubRegistration ? "/join?dashboard=1#build-my-pass" : registrationUrl(ev.registrationLink) || undefined}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="px-2 py-1 rounded border border-[#1246B5]/40 text-[#1246B5] font-bold inline-block"
@@ -2993,7 +2734,7 @@ function moveInVisibleList<T extends { id: number }>(
                                 <FaArrowDown className="w-2.5 h-2.5" />
                               </button>
                               <button
-                                onClick={() => setEditingEvent({ ...ev })}
+                                onClick={() => { setEditingEvent({ ...ev }); window.scrollTo({top:0}); }}
                                 className="px-2 py-1 rounded border border-[#091529]/25 font-bold cursor-pointer"
                               >
                                 Edit
@@ -3002,7 +2743,6 @@ function moveInVisibleList<T extends { id: number }>(
                                 onClick={() => {
                                   const prev = eventsDraft;
                                   const next = eventsDraft.filter((e) => e.id !== ev.id);
-                                  syncLegacyAssignment("events", ev.id, null);
                                   void optimisticSave("events", next, prev, `Deleted "${ev.title}"`, {
                                     applyLocal: setEventsDraft,
                                     allowUndo: true,
@@ -3035,7 +2775,7 @@ function moveInVisibleList<T extends { id: number }>(
                             checked ? "bg-[#E4ECFA]/50" : ""
                           }`}
                         >
-                          <input
+                          <input aria-label={`Select ${ev.title}`}
                             type="checkbox"
                             checked={checked}
                             onChange={(e) =>
@@ -3084,7 +2824,7 @@ function moveInVisibleList<T extends { id: number }>(
                                   }}
                                   className="flex items-center gap-1.5 flex-1 min-w-[200px]"
                                 >
-                                  <input
+                                  <input aria-label="Event title"
                                     type="text"
                                     autoFocus
                                     value={inlineEventTitle}
@@ -3106,27 +2846,27 @@ function moveInVisibleList<T extends { id: number }>(
                                   </button>
                                 </form>
                               ) : (
-                                <h3
-                                  onDoubleClick={() => {
+                                <h3><button type="button"
+                                  onClick={() => {
                                     setInlineEditEventId(ev.id);
                                     setInlineEventTitle(ev.title);
                                   }}
-                                  title="Double-click to quick-rename"
-                                  className="text-sm font-extrabold text-[#091529] cursor-text"
+                                  title="Quick rename" aria-label={`Quick rename ${ev.title}`}
+                                  className="text-left text-sm font-extrabold text-[#091529] hover:underline"
                                 >
                                   {ev.title}
-                                </h3>
+                                </button></h3>
                               )}
                               <span
                                 className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border border-[#091529] ${
                                   ev.isDraft
                                     ? "bg-[#F2A900] text-[#091529]"
-                                    : ev.isPast
+                                    : isPastEvent(ev, campusToday)
                                     ? "bg-[#E4ECFA] text-[#43526B]"
                                     : "bg-[#1246B5] text-white"
                                 }`}
                               >
-                                {ev.isDraft ? "Draft" : ev.isPast ? "Past" : "Upcoming"}
+                                {ev.isDraft ? "Draft" : isPastEvent(ev, campusToday) ? "Past" : "Upcoming"}
                               </span>
                               <span className="text-[11px] font-semibold text-[#43526B]">
                                 {ev.type}
@@ -3140,7 +2880,7 @@ function moveInVisibleList<T extends { id: number }>(
                                     : "bg-[#E0F5F9] text-[#0E7C94]"
                                 }`}
                               >
-                                {pct >= 100 ? "FULL" : pct < 30 && !ev.isPast ? "LOW" : "OPEN"}
+                                {isPastEvent(ev, campusToday) ? "CLOSED" : pct >= 100 ? "FULL" : pct < 30 && !ev.isPast ? "LOW" : "OPEN"}
                               </span>
                               <button
                                 onClick={() => {
@@ -3167,7 +2907,7 @@ function moveInVisibleList<T extends { id: number }>(
                             {/* Live Registration Counter + Fill Progress Bar */}
                             <div className="flex flex-wrap items-center gap-2 mt-2">
                               <span className="inline-flex items-center gap-1 rounded-full bg-[#F4F7FC] border border-[#091529]/25 px-1.5 py-0.5 text-[11px] font-bold">
-                                <button
+                                <button hidden={ev.clubRegistration || effectiveReadOnly}
                                   onClick={() => {
                                     const prev = eventsDraft;
                                     const next = eventsDraft.map((e) =>
@@ -3187,7 +2927,7 @@ function moveInVisibleList<T extends { id: number }>(
                                 <span className="px-1">
                                   {ev.registered}/{cap}
                                 </span>
-                                <button
+                                <button hidden={ev.clubRegistration || effectiveReadOnly}
                                   onClick={() => {
                                     const prev = eventsDraft;
                                     const next = eventsDraft.map((e) =>
@@ -3211,7 +2951,7 @@ function moveInVisibleList<T extends { id: number }>(
                               <span className="text-[10px] font-extrabold text-[#43526B]">
                                 {pct}%
                               </span>
-                              <button
+                              <button hidden={ev.clubRegistration || effectiveReadOnly}
                                 onClick={() => {
                                   const prev = eventsDraft;
                                   const next = eventsDraft.map((e) =>
@@ -3226,7 +2966,7 @@ function moveInVisibleList<T extends { id: number }>(
                               >
                                 Reset 0
                               </button>
-                              <button
+                              <button hidden={ev.clubRegistration || effectiveReadOnly}
                                 onClick={() => {
                                   const prev = eventsDraft;
                                   const next = eventsDraft.map((e) =>
@@ -3241,9 +2981,9 @@ function moveInVisibleList<T extends { id: number }>(
                               >
                                 Full
                               </button>
-                              {ev.registrationLink && ev.registrationLink !== "#" && (
+                              {(ev.clubRegistration || registrationUrl(ev.registrationLink)) && (
                                 <a
-                                  href={ev.registrationLink}
+                                  href={ev.clubRegistration ? "/join?dashboard=1#build-my-pass" : registrationUrl(ev.registrationLink) || undefined}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1246B5] hover:underline"
@@ -3253,9 +2993,9 @@ function moveInVisibleList<T extends { id: number }>(
                               )}
                             </div>
 
-                            <div className="flex flex-wrap gap-1.5 mt-2.5">
+                            <div className="ac-actions flex flex-wrap gap-1.5 mt-2.5">
                               <button
-                                onClick={() => setEditingEvent({ ...ev })}
+                                onClick={() => { setEditingEvent({ ...ev }); window.scrollTo({top:0}); }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#091529]/30 text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer"
                               >
                                 <FaEdit className="w-3 h-3" /> Edit
@@ -3287,6 +3027,12 @@ function moveInVisibleList<T extends { id: number }>(
                               </button>
                               <button
                                 onClick={() => {
+                                  if (ev.date < campusToday || !validEventDate(ev.date)) {
+                                    setEditingEvent({...ev,isPast:false});
+                                    window.scrollTo({top:0});
+                                    pushToast("info","Choose a new date and save to make this event upcoming.");
+                                    return;
+                                  }
                                   const prev = eventsDraft;
                                   const next = eventsDraft.map((e) =>
                                     e.id === ev.id ? { ...e, isPast: !e.isPast } : e
@@ -3303,34 +3049,11 @@ function moveInVisibleList<T extends { id: number }>(
                                 }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#091529]/30 text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer"
                               >
-                                {ev.isPast ? "Set Upcoming" : "Set Past"}
+                                {ev.date < campusToday ? "Reschedule" : ev.isPast ? "Set Upcoming" : "Set Past"}
                               </button>
-                              <button
-                                onClick={() =>
-                                  void copyText(
-                                    buildPromoText(ev, infoDraft.instagramHandle),
-                                    "WhatsApp promo copied!"
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#0E7C94]/40 bg-[#E0F5F9] text-xs font-bold text-[#0E7C94] cursor-pointer"
-                                title="Copy WhatsApp / Instagram promo text"
-                              >
-                                <FaWhatsapp className="w-3 h-3" /> Promo
-                              </button>
-                              <button
-                                onClick={() => {
-                                  downloadFile(
-                                    `${ev.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.ics`,
-                                    buildIcsFile(ev),
-                                    "text/calendar"
-                                  );
-                                  pushToast("ok", "Calendar .ics downloaded");
-                                }}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#091529]/25 text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer"
-                                title="Download .ics calendar invite"
-                              >
-                                <FaCalendarPlus className="w-3 h-3" /> .ics
-                              </button>
+                              <details className="ac-more">
+                              <summary aria-label={`More actions for ${ev.title }`}>More</summary>
+                              <div>
                               <button
                                 onClick={() =>
                                   setEditingEvent({
@@ -3344,7 +3067,7 @@ function moveInVisibleList<T extends { id: number }>(
                                 }
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#091529]/25 text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer"
                               >
-                                <FaClone className="w-3 h-3" /> Clone
+                                <FaClone className="w-3 h-3" /> Duplicate
                               </button>
                               <button
                                 disabled={visIdx <= 0}
@@ -3366,7 +3089,7 @@ function moveInVisibleList<T extends { id: number }>(
                                 title="Move up"
                                 className="p-1.5 rounded-lg border border-[#091529]/25 disabled:opacity-30 cursor-pointer"
                               >
-                                <FaArrowUp className="w-2.5 h-2.5" />
+                                <FaArrowUp className="w-2.5 h-2.5" /> Move up
                               </button>
                               <button
                                 disabled={visIdx >= visibleEvents.length - 1}
@@ -3388,13 +3111,12 @@ function moveInVisibleList<T extends { id: number }>(
                                 title="Move down"
                                 className="p-1.5 rounded-lg border border-[#091529]/25 disabled:opacity-30 cursor-pointer"
                               >
-                                <FaArrowDown className="w-2.5 h-2.5" />
+                                <FaArrowDown className="w-2.5 h-2.5" /> Move down
                               </button>
                               <button
                                 onClick={() => {
                                   const prev = eventsDraft;
                                   const next = eventsDraft.filter((e) => e.id !== ev.id);
-                                  syncLegacyAssignment("events", ev.id, null);
                                   void optimisticSave("events", next, prev, `Deleted "${ev.title}"`, {
                                     applyLocal: setEventsDraft,
                                     allowUndo: true,
@@ -3404,6 +3126,8 @@ function moveInVisibleList<T extends { id: number }>(
                               >
                                 <FaTrash className="w-3 h-3" /> Delete
                               </button>
+                              </div>
+                            </details>
                             </div>
                           </div>
                         </div>
@@ -3429,7 +3153,7 @@ function moveInVisibleList<T extends { id: number }>(
                     Team <span className="text-[#1246B5]">Roster</span>
                   </h2>
                   <p className="text-xs text-[#43526B] mt-1">
-                    Instant edits, duplicate members, one-click Lead star toggle &amp; bulk CSV import.
+                    {teamDraft.length} members · {teamDraft.filter(member => member.isLead).length} leads
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -3437,7 +3161,7 @@ function moveInVisibleList<T extends { id: number }>(
                     onClick={() => setBulkImportOpen(true)}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer"
                   >
-                    <FaPaste className="w-3 h-3" /> Bulk paste
+                    <FaPaste className="w-3 h-3" /> Import roster
                   </button>
                   <button
                     onClick={() => {
@@ -3459,29 +3183,16 @@ function moveInVisibleList<T extends { id: number }>(
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer"
                   >
-                    <FaUserGraduate className="w-3 h-3" /> Graduate Gen
+                    <FaUserGraduate className="w-3 h-3" /> Advance generation
                   </button>
                   <button
-                    onClick={handleExportTeamCsv}
+                    hidden={!exportAllowed} onClick={handleExportTeamCsv}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer"
                   >
                     <FaFileCsv className="w-3 h-3" /> CSV
                   </button>
                   <button
-                    onClick={() =>
-                      setEditingMember({
-                        id: Date.now(),
-                        name: "",
-                        role: "Core Member",
-                        department: "Electronics & Computer Science Engineering",
-                        year: "Third Year",
-                        image: "",
-                        bio: "",
-                        gradient: "from-[#1246B5] to-[#2E6FF2]",
-                        isLead: false,
-                        generation: 2,
-                      })
-                    }
+                    onClick={startMember}
                     className="crav-sticker-sm inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1246B5] text-[#F4F7FC] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
                   >
                     <FaPlus className="w-3 h-3" /> Add Member
@@ -3499,7 +3210,7 @@ function moveInVisibleList<T extends { id: number }>(
                     </h3>
                     <button
                       onClick={() => {
-                        localStorage.removeItem("elite_draft_member");
+                        sessionStorage.removeItem("elite_draft_member");
                         setEditingMember(null);
                       }}
                       className="text-xs font-bold text-[#43526B] cursor-pointer"
@@ -3513,7 +3224,7 @@ function moveInVisibleList<T extends { id: number }>(
                       <label className="block text-xs font-bold text-[#091529] mb-1">
                         Full name *
                       </label>
-                      <input
+                      <input aria-label="Member name"
                         type="text"
                         value={editingMember.name}
                         onChange={(e) =>
@@ -3524,7 +3235,7 @@ function moveInVisibleList<T extends { id: number }>(
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-[#091529] mb-1">Role *</label>
-                      <input
+                      <input aria-label="Role"
                         type="text"
                         list="role-suggestions"
                         value={editingMember.role}
@@ -3543,7 +3254,7 @@ function moveInVisibleList<T extends { id: number }>(
                       <label className="block text-xs font-bold text-[#091529] mb-1">
                         Generation
                       </label>
-                      <select
+                      <select aria-label="Generation"
                         value={editingMember.generation}
                         onChange={(e) =>
                           setEditingMember({
@@ -3562,7 +3273,7 @@ function moveInVisibleList<T extends { id: number }>(
                       <label className="block text-xs font-bold text-[#091529] mb-1">
                         Year label
                       </label>
-                      <input
+                      <input aria-label="Year"
                         type="text"
                         value={editingMember.year}
                         onChange={(e) =>
@@ -3579,7 +3290,7 @@ function moveInVisibleList<T extends { id: number }>(
                         {(editingMember.bio || "").length} chars
                       </span>
                     </div>
-                    <textarea
+                    <textarea aria-label="Biography"
                       rows={2}
                       value={editingMember.bio}
                       onChange={(e) =>
@@ -3587,18 +3298,7 @@ function moveInVisibleList<T extends { id: number }>(
                       }
                       className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-sm"
                     />
-                    <div className="flex flex-wrap gap-1.5 mt-1.5">
-                      {BIO_TEMPLATES.map((tpl, i) => (
-                        <button
-                          key={i}
-                          type="button"
-                          onClick={() => setEditingMember({ ...editingMember, bio: tpl })}
-                          className="px-2 py-0.5 rounded-full bg-[#E4ECFA] text-[10px] font-bold text-[#1246B5] hover:bg-[#1246B5] hover:text-white cursor-pointer"
-                        >
-                          Template {i + 1}
-                        </button>
-                      ))}
-                    </div>
+
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
                     <div className="w-16 h-16 rounded-2xl overflow-hidden bg-[#E4ECFA] border-2 border-[#091529] flex items-center justify-center shrink-0">
@@ -3674,7 +3374,7 @@ function moveInVisibleList<T extends { id: number }>(
                     Leadership role
                   </label>
                   <button
-                    disabled={!editingMember.name.trim()}
+                    disabled={syncState === "syncing" || !editingMember.name.trim()}
                     onClick={() => {
                       const prev = teamDraft;
                       const exists = teamDraft.some((m) => m.id === editingMember.id);
@@ -3682,16 +3382,17 @@ function moveInVisibleList<T extends { id: number }>(
                         ? teamDraft.map((m) => (m.id === editingMember.id ? editingMember : m))
                         : [editingMember, ...teamDraft];
                       const target = editingMember;
-                      localStorage.removeItem("elite_draft_member");
-                      setEditingMember(null);
-                      syncLegacyAssignment("team", target.id, target.image || null);
                       void optimisticSave(
                         "teamMembers",
                         next,
                         prev,
                         `${exists ? "Updated" : "Added"} ${target.name}`,
                         { applyLocal: setTeamDraft, allowUndo: true }
-                      );
+                      ).then(saved => {
+                          if (!saved) return;
+                          setEditingMember(current => current === target ? null : current);
+                          if (sessionStorage.getItem("elite_draft_member") === JSON.stringify(target)) sessionStorage.removeItem("elite_draft_member");
+                        });
                     }}
                     className="crav-sticker-sm px-5 py-2 rounded-full bg-[#1246B5] text-[#F4F7FC] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
                   >
@@ -3758,7 +3459,7 @@ function moveInVisibleList<T extends { id: number }>(
                     >
                       Clear photos
                     </button>
-                    <button
+                    <button hidden={!exportAllowed}
                       onClick={() => {
                         const rows = teamDraft
                           .filter((m) => selectedTeamIds.includes(m.id))
@@ -3820,7 +3521,7 @@ function moveInVisibleList<T extends { id: number }>(
                         className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-sm"
                       />
                     </div>
-                    <select
+                    <select aria-label="Filter by year"
                       value={teamYearFilter}
                       onChange={(e) => setTeamYearFilter(e.target.value)}
                       className="px-2.5 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-bold"
@@ -3830,7 +3531,7 @@ function moveInVisibleList<T extends { id: number }>(
                         <option key={yr} value={yr}>{yr}</option>
                       ))}
                     </select>
-                    <select
+                    <select aria-label="Sort team"
                       value={teamSort}
                       onChange={(e) => setTeamSort(e.target.value as TeamSort)}
                       className="px-2.5 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-bold"
@@ -3863,7 +3564,7 @@ function moveInVisibleList<T extends { id: number }>(
                       ))}
                     </div>
                     <div className="flex border-2 border-[#091529]/20 rounded-lg overflow-hidden">
-                      <button
+                      <button aria-label="Team card view"
                         onClick={() => setTeamView("cards")}
                         className={`p-1.5 cursor-pointer ${
                           teamView === "cards" ? "bg-[#1246B5] text-white" : "bg-white"
@@ -3871,7 +3572,7 @@ function moveInVisibleList<T extends { id: number }>(
                       >
                         <FaTh className="w-3.5 h-3.5" />
                       </button>
-                      <button
+                      <button aria-label="Team table view"
                         onClick={() => setTeamView("table")}
                         className={`p-1.5 cursor-pointer ${
                           teamView === "table" ? "bg-[#1246B5] text-white" : "bg-white"
@@ -3899,6 +3600,7 @@ function moveInVisibleList<T extends { id: number }>(
                         onClick={() => {
                           setTeamSearch("");
                           setTeamGenFilter(2);
+                          setTeamYearFilter("All");
                           setTeamSort("custom");
                         }}
                         className="text-[#1246B5] hover:underline cursor-pointer"
@@ -3926,7 +3628,7 @@ function moveInVisibleList<T extends { id: number }>(
                         {visibleTeam.map((m, visIdx) => (
                           <tr key={m.id} className="hover:bg-[#F4F7FC]">
                             <td className="p-3">
-                              <input
+                              <input aria-label={`Select ${m.name}`}
                                 type="checkbox"
                                 checked={selectedTeamIds.includes(m.id)}
                                 onChange={(e) =>
@@ -3982,7 +3684,7 @@ function moveInVisibleList<T extends { id: number }>(
                                 <FaArrowDown className="w-2.5 h-2.5" />
                               </button>
                               <button
-                                onClick={() => setEditingMember({ ...m })}
+                                onClick={() => { setEditingMember({ ...m }); window.scrollTo({top:0}); }}
                                 className="px-2 py-1 rounded border border-[#091529]/25 font-bold cursor-pointer"
                               >
                                 Edit
@@ -3991,7 +3693,6 @@ function moveInVisibleList<T extends { id: number }>(
                                 onClick={() => {
                                   const prev = teamDraft;
                                   const next = teamDraft.filter((t) => t.id !== m.id);
-                                  syncLegacyAssignment("team", m.id, null);
                                   void optimisticSave("teamMembers", next, prev, `Deleted "${m.name}"`, {
                                     applyLocal: setTeamDraft,
                                     allowUndo: true,
@@ -4022,7 +3723,7 @@ function moveInVisibleList<T extends { id: number }>(
                           }`}
                         >
                           <div className="flex items-start gap-3">
-                            <input
+                            <input aria-label={`Select ${m.name}`}
                               type="checkbox"
                               checked={checked}
                               onChange={(e) =>
@@ -4085,7 +3786,7 @@ function moveInVisibleList<T extends { id: number }>(
                               </div>
                               <p className="text-xs font-bold text-[#1246B5] truncate">{m.role}</p>
                               <div className="flex items-center gap-1.5 mt-0.5">
-                                <select
+                                <select aria-label={`Generation for ${m.name}`}
                                   value={m.generation}
                                   onChange={(e) => {
                                     const nextGen = Number(e.target.value);
@@ -4111,9 +3812,9 @@ function moveInVisibleList<T extends { id: number }>(
                               </div>
                             </div>
                           </div>
-                          <div className="flex flex-wrap gap-1.5">
+                          <div className="ac-actions flex flex-wrap gap-1.5">
                             <button
-                              onClick={() => setEditingMember({ ...m })}
+                              onClick={() => { setEditingMember({ ...m }); window.scrollTo({top:0}); }}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#091529]/25 text-xs font-bold cursor-pointer"
                             >
                               <FaEdit className="w-3 h-3" /> Edit
@@ -4128,7 +3829,6 @@ function moveInVisibleList<T extends { id: number }>(
                                       t.id === m.id ? { ...t, image: url } : t
                                     );
                                     setPickerModal(null);
-                                    syncLegacyAssignment("team", m.id, url);
                                     void optimisticSave(
                                       "teamMembers",
                                       next,
@@ -4143,29 +3843,9 @@ function moveInVisibleList<T extends { id: number }>(
                             >
                               <FaImage className="w-3 h-3" /> Photo
                             </button>
-                            <button
-                              onClick={() =>
-                                void copyText(`${m.name} — ${m.role} (${m.year}, Gen-${m.generation}). ${m.bio || ""}`, "Member intro copied!")
-                              }
-                              title="Copy member intro"
-                              className="p-1.5 rounded-lg bg-white border border-[#091529]/25 cursor-pointer"
-                            >
-                              <FaCopy className="w-2.5 h-2.5" />
-                            </button>
-                            <button
-                              onClick={() =>
-                                setEditingMember({
-                                  ...m,
-                                  id: Date.now(),
-                                  name: `${m.name} (Copy)`,
-                                  image: "",
-                                })
-                              }
-                              title="Duplicate member"
-                              className="p-1.5 rounded-lg bg-white border border-[#091529]/25 cursor-pointer"
-                            >
-                              <FaClone className="w-2.5 h-2.5" />
-                            </button>
+                            <details className="ac-more">
+                              <summary aria-label={`More actions for ${m.name }`}>More</summary>
+                              <div>
                             <button
                               disabled={visIdx <= 0}
                               onClick={() => {
@@ -4186,7 +3866,7 @@ function moveInVisibleList<T extends { id: number }>(
                               title="Move up"
                               className="p-1.5 rounded-lg bg-white border border-[#091529]/25 disabled:opacity-30 cursor-pointer"
                             >
-                              <FaArrowUp className="w-2.5 h-2.5" />
+                              <FaArrowUp className="w-2.5 h-2.5" /> Move up
                             </button>
                             <button
                               disabled={visIdx >= visibleTeam.length - 1}
@@ -4208,13 +3888,12 @@ function moveInVisibleList<T extends { id: number }>(
                               title="Move down"
                               className="p-1.5 rounded-lg bg-white border border-[#091529]/25 disabled:opacity-30 cursor-pointer"
                             >
-                              <FaArrowDown className="w-2.5 h-2.5" />
+                              <FaArrowDown className="w-2.5 h-2.5" /> Move down
                             </button>
-                            <button
+                            <button aria-label={`Delete ${m.name}`}
                               onClick={() => {
                                 const prev = teamDraft;
                                 const next = teamDraft.filter((t) => t.id !== m.id);
-                                syncLegacyAssignment("team", m.id, null);
                                 void optimisticSave("teamMembers", next, prev, `Deleted "${m.name}"`, {
                                   applyLocal: setTeamDraft,
                                   allowUndo: true,
@@ -4222,8 +3901,10 @@ function moveInVisibleList<T extends { id: number }>(
                               }}
                               className="p-1.5 rounded-lg bg-red-50 border border-red-300 text-red-600 cursor-pointer"
                             >
-                              <FaTrash className="w-3 h-3" />
+                              <FaTrash className="w-3 h-3" /> Delete
                             </button>
+                              </div>
+                            </details>
                           </div>
                         </div>
                       );
@@ -4237,6 +3918,7 @@ function moveInVisibleList<T extends { id: number }>(
           {/* MEDIA LIBRARY */}
           {tab === "media" && (
             <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-5">
+              {mediaError && <p role="alert" className="rounded-xl bg-amber-100 p-3 text-sm font-bold">{mediaError}</p>}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-3xl uppercase text-[#091529] leading-none">
@@ -4272,12 +3954,11 @@ function moveInVisibleList<T extends { id: number }>(
                       {folder}/ ({allMedia[folder].length})
                     </button>
                   ))}
-                  {unusedMediaStats.count > 0 && (
+                  {canDeleteMedia && unusedMediaStats.count > 0 && (
                     <button
                       onClick={() => {
                         const unused = allMedia[mediaFolder].filter((i) => (usageMap.get(i.url) || []).length === 0);
-                        if (!window.confirm(`Delete ${unused.length} unused files in ${mediaFolder}/?`)) return;
-                        void deleteBlobOptimistic(unused, mediaFolder);
+                        void deleteFiles(unused, mediaFolder);
                       }}
                       className="px-3 py-1.5 rounded-full bg-red-50 border-2 border-red-300 text-red-700 text-xs font-bold cursor-pointer"
                     >
@@ -4285,7 +3966,7 @@ function moveInVisibleList<T extends { id: number }>(
                     </button>
                   )}
                   <button
-                    onClick={() => void loadAllMedia(adminKey)}
+                    onClick={() => authSession && void loadAllMedia(authSession)}
                     className="p-2 rounded-full border-2 border-[#091529]/25 hover:bg-[#E4ECFA] cursor-pointer"
                     title="Refresh"
                   >
@@ -4359,7 +4040,7 @@ function moveInVisibleList<T extends { id: number }>(
                     className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-sm"
                   />
                 </div>
-                <select
+                <select aria-label="Filter by file type"
                   value={mediaExtFilter}
                   onChange={(e) => setMediaExtFilter(e.target.value as MediaExtFilter)}
                   className="px-2.5 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-bold uppercase"
@@ -4370,7 +4051,7 @@ function moveInVisibleList<T extends { id: number }>(
                   <option value="webp">WebP</option>
                   <option value="gif">GIF</option>
                 </select>
-                <select
+                <select aria-label="Sort media"
                   value={mediaSort}
                   onChange={(e) => setMediaSort(e.target.value as MediaSort)}
                   className="px-2.5 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs font-bold"
@@ -4432,12 +4113,12 @@ function moveInVisibleList<T extends { id: number }>(
                 <div className="bg-[#091529] text-[#F2A900] rounded-2xl px-4 py-2 flex items-center justify-between text-xs font-bold">
                   <span>{selectedMediaUrls.length} selected</span>
                   <div className="flex gap-2">
-                    <button
+                    <button hidden={!canDeleteMedia}
                       onClick={() => {
                         const targets = allMedia[mediaFolder].filter((i) =>
                           selectedMediaUrls.includes(i.url)
                         );
-                        void deleteBlobOptimistic(targets, mediaFolder);
+                        void deleteFiles(targets, mediaFolder);
                       }}
                       className="px-3 py-1 rounded-lg bg-red-600 text-white cursor-pointer"
                     >
@@ -4473,7 +4154,7 @@ function moveInVisibleList<T extends { id: number }>(
                             alt={item.pathname}
                             className="w-full h-full object-cover"
                           />
-                          <input
+                          <input aria-label={`Select ${item.pathname}`}
                             type="checkbox"
                             checked={checked}
                             onChange={(e) =>
@@ -4505,13 +4186,6 @@ function moveInVisibleList<T extends { id: number }>(
                         <div className="p-3">
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-xs font-bold text-[#091529] truncate">{filename}</p>
-                            <button
-                              onClick={() => void copyText(filename, "Filename copied")}
-                              className="text-[10px] font-bold text-[#43526B] hover:text-[#1246B5] shrink-0 cursor-pointer"
-                              title="Copy filename"
-                            >
-                              Name
-                            </button>
                           </div>
                           <p className="text-[11px] text-[#43526B]">
                             {formatBytes(item.size)} ·{" "}
@@ -4525,12 +4199,12 @@ function moveInVisibleList<T extends { id: number }>(
                         </div>
                       </div>
                       <div className="px-3 pb-3 flex gap-1.5">
-                        <button
+                        <button hidden={!canAssignTeam && !canAssignEvent}
                           onClick={() =>
                             setAssignModal({
                               url: item.url,
                               pathname: item.pathname,
-                              targetType: mediaFolder,
+                              targetType: !canAssignTeam ? "events" : !canAssignEvent ? "team" : mediaFolder,
                               search: "",
                             })
                           }
@@ -4549,8 +4223,8 @@ function moveInVisibleList<T extends { id: number }>(
                             <FaCopy className="w-3 h-3" />
                           )}
                         </button>
-                        <button
-                          onClick={() => void deleteBlobOptimistic([item], mediaFolder)}
+                        <button hidden={!canDeleteMedia}
+                          onClick={() => void deleteFiles([item], mediaFolder)}
                           className="px-2.5 py-1.5 rounded-xl border border-red-300 text-red-600 cursor-pointer"
                           title="Delete file"
                         >
@@ -4590,19 +4264,13 @@ function moveInVisibleList<T extends { id: number }>(
                       </span>
                     )}
                     <button
-                      onClick={() => void copyText(bannerDraft.text || "", "Banner text copied!")}
-                      className="px-3 py-2 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer"
-                    >
-                      Copy text
-                    </button>
-                    <button
                       onClick={() =>
                         void optimisticSave(
                           "announcement",
                           bannerDraft,
                           site.announcement,
                           "Announcement updated!",
-                          { clearDirtyTab: "banner" }
+                          { clearDirtyTab: JSON.stringify(maintenanceDraft) === JSON.stringify(site.maintenance) ? "banner" : undefined }
                         )
                       }
                       className="crav-sticker-sm px-5 py-2 rounded-full bg-[#1246B5] text-[#F4F7FC] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
@@ -4690,33 +4358,6 @@ function moveInVisibleList<T extends { id: number }>(
                       ))}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const origin = typeof window !== "undefined" ? window.location.origin : "";
-                      const fullLink = bannerDraft.link
-                        ? /^https?:\/\//i.test(bannerDraft.link)
-                          ? bannerDraft.link
-                          : `${origin}${bannerDraft.link}`
-                        : "";
-                      const wa = [
-                        bannerDraft.badge ? `[${bannerDraft.badge}]` : "📢",
-                        `*The Elite Club — AIKTC ECS*`,
-                        "",
-                        bannerDraft.text || "Important club announcement!",
-                        bannerDraft.audience && bannerDraft.audience !== "all"
-                          ? `Audience: ${bannerDraft.audience.toUpperCase()}`
-                          : "",
-                        fullLink ? `Link: ${fullLink}` : "",
-                      ]
-                        .filter(Boolean)
-                        .join("\n");
-                      void copyText(wa, "WhatsApp broadcast copied!");
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#E0F5F9] border-2 border-[#0E7C94] text-[#0E7C94] text-xs font-extrabold cursor-pointer"
-                  >
-                    <FaWhatsapp className="w-3.5 h-3.5" /> Copy WhatsApp Notice
-                  </button>
                 </div>
 
                 <div className="flex flex-wrap gap-6">
@@ -4796,7 +4437,7 @@ function moveInVisibleList<T extends { id: number }>(
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div>
                     <label className="block text-xs font-bold mb-1">Button label</label>
-                    <input
+                    <input aria-label="Link label"
                       type="text"
                       value={bannerDraft.linkLabel}
                       onChange={(e) => {
@@ -4808,7 +4449,7 @@ function moveInVisibleList<T extends { id: number }>(
                   </div>
                   <div>
                     <label className="block text-xs font-bold mb-1">Button URL</label>
-                    <input
+                    <input aria-label="Link URL"
                       type="text"
                       value={bannerDraft.link}
                       onChange={(e) => {
@@ -4822,7 +4463,7 @@ function moveInVisibleList<T extends { id: number }>(
                     <label className="block text-xs font-bold mb-1">
                       Schedule start date
                     </label>
-                    <input
+                    <input aria-label="Starts at"
                       type="date"
                       value={bannerDraft.startsAt || ""}
                       onChange={(e) => {
@@ -4836,7 +4477,7 @@ function moveInVisibleList<T extends { id: number }>(
                     <label className="block text-xs font-bold mb-1">
                       Auto-expire date
                     </label>
-                    <input
+                    <input aria-label="Expires at"
                       type="date"
                       value={bannerDraft.expiresAt || ""}
                       onChange={(e) => {
@@ -4877,8 +4518,8 @@ function moveInVisibleList<T extends { id: number }>(
                     </div>
                   </div>
                   <div>
-                    <label className="block text-xs font-bold mb-1.5">Target Audience</label>
-                    <select
+                    <label className="block text-xs font-bold mb-1.5">Audience label · visible to everyone</label>
+                    <select aria-label="Audience"
                       value={bannerDraft.audience || "all"}
                       onChange={(e) => {
                         setBannerDraft({
@@ -4890,8 +4531,8 @@ function moveInVisibleList<T extends { id: number }>(
                       className="w-full px-3 py-1.5 rounded-xl border-2 border-[#091529]/25 text-xs font-bold bg-white"
                     >
                       <option value="all">Everyone (Students + Faculty)</option>
-                      <option value="students">ECS Students Only</option>
-                      <option value="faculty">Faculty Members Only</option>
+                      <option value="students">For ECS students</option>
+                      <option value="faculty">For faculty members</option>
                     </select>
                   </div>
                   <div>
@@ -4908,7 +4549,7 @@ function moveInVisibleList<T extends { id: number }>(
                             className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold capitalize border-2 cursor-pointer ${
                               bannerDraft.theme === t
                                 ? "border-[#091529] scale-105"
-                                : "border-transparent opacity-80"
+                                : "border-transparent"
                             } ${BANNER_PREVIEW_CLASSES[t]}`}
                           >
                             {t}
@@ -4926,7 +4567,7 @@ function moveInVisibleList<T extends { id: number }>(
                       ).map((ic) => {
                         const Ic = BANNER_ICONS[ic];
                         return (
-                          <button
+                          <button aria-label={`Use ${ic} icon`}
                             key={ic}
                             onClick={() => {
                               setBannerDraft({ ...bannerDraft, icon: ic });
@@ -4987,13 +4628,6 @@ function moveInVisibleList<T extends { id: number }>(
                             >
                               Reload
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => void copyText(h.text, "Copied past announcement!")}
-                              className="px-2 py-1 rounded-lg bg-white border border-[#091529]/20 text-[10px] font-bold hover:bg-[#E4ECFA] cursor-pointer"
-                            >
-                              Copy
-                            </button>
                           </div>
                         </div>
                       ))}
@@ -5020,7 +4654,7 @@ function moveInVisibleList<T extends { id: number }>(
                         maintenanceDraft,
                         site.maintenance,
                         "Maintenance notice saved",
-                        { clearDirtyTab: "banner" }
+                        { clearDirtyTab: JSON.stringify(bannerDraft) === JSON.stringify(site.announcement) ? "banner" : undefined }
                       )
                     }
                     className="crav-sticker-sm px-4 py-2 rounded-full bg-[#091529] text-[#F2A900] text-xs font-extrabold uppercase cursor-pointer"
@@ -5039,7 +4673,7 @@ function moveInVisibleList<T extends { id: number }>(
                   />
                   Enable maintenance notice on public site
                 </label>
-                <input
+                <input aria-label="Maintenance message"
                   type="text"
                   value={maintenanceDraft.message}
                   onChange={(e) => {
@@ -5058,17 +4692,6 @@ function moveInVisibleList<T extends { id: number }>(
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-display text-3xl uppercase text-[#091529]">FAQs</h2>
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    onClick={() => {
-                      const md = faqsDraft
-                        .map((f, i) => `${i + 1}. **${f.question}**\n${f.answer}`)
-                        .join("\n\n");
-                      void copyText(md, "FAQs copied as Markdown!");
-                    }}
-                    className="px-3 py-2 rounded-full border-2 border-[#091529]/25 text-xs font-bold cursor-pointer"
-                  >
-                    Copy MD
-                  </button>
                   <button
                     onClick={() => {
                       setFaqsDraft([...faqsDraft].sort((a, b) => (a.question || "").localeCompare(b.question || "")));
@@ -5134,7 +4757,7 @@ function moveInVisibleList<T extends { id: number }>(
                           placeholder="Question"
                           className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-sm font-bold"
                         />
-                        <button
+                        <button aria-label={`Move up ${faq.question}`}
                           disabled={visIdx <= 0}
                           onClick={() => {
                             setFaqsDraft(moveInVisibleList(faqsDraft, filteredFaqs, faq.id, -1));
@@ -5144,7 +4767,7 @@ function moveInVisibleList<T extends { id: number }>(
                         >
                           <FaArrowUp className="w-3 h-3" />
                         </button>
-                        <button
+                        <button aria-label={`Move down ${faq.question}`}
                           disabled={visIdx >= filteredFaqs.length - 1}
                           onClick={() => {
                             setFaqsDraft(moveInVisibleList(faqsDraft, filteredFaqs, faq.id, 1));
@@ -5159,21 +4782,7 @@ function moveInVisibleList<T extends { id: number }>(
                             Empty
                           </span>
                         )}
-                        <button
-                          onClick={() => {
-                            setFaqsDraft([
-                              ...faqsDraft.slice(0, idx + 1),
-                              { ...faq, id: Date.now() },
-                              ...faqsDraft.slice(idx + 1),
-                            ]);
-                            markDirty("faqs");
-                          }}
-                          title="Duplicate FAQ"
-                          className="p-2 rounded-lg bg-white border border-[#091529]/20 cursor-pointer"
-                        >
-                          <FaClone className="w-3 h-3" />
-                        </button>
-                        <button
+                        <button aria-label={`Delete ${faq.question}`}
                           onClick={() => {
                             setFaqsDraft(faqsDraft.filter((f) => f.id !== faq.id));
                             markDirty("faqs");
@@ -5215,12 +4824,6 @@ function moveInVisibleList<T extends { id: number }>(
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-display text-3xl uppercase text-[#091529]">Partners</h2>
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    onClick={handleExportPartnersCsv}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer"
-                  >
-                    <FaFileCsv className="w-3 h-3" /> CSV
-                  </button>
                   <button
                     onClick={() => {
                       setSponsorsDraft([
@@ -5288,7 +4891,7 @@ function moveInVisibleList<T extends { id: number }>(
                           placeholder="Partner name"
                           className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-sm font-bold"
                         />
-                        <select
+                        <select aria-label={`Tier for ${p.name}`}
                           value={p.tier}
                           onChange={(e) => {
                             const n = [...sponsorsDraft];
@@ -5304,7 +4907,7 @@ function moveInVisibleList<T extends { id: number }>(
                             </option>
                           ))}
                         </select>
-                        <button
+                        <button aria-label={`Move up ${p.name}`}
                           disabled={visIdx <= 0}
                           onClick={() => {
                             setSponsorsDraft(moveInVisibleList(sponsorsDraft, filteredPartners, p.id, -1));
@@ -5314,7 +4917,7 @@ function moveInVisibleList<T extends { id: number }>(
                         >
                           <FaArrowUp className="w-2.5 h-2.5" />
                         </button>
-                        <button
+                        <button aria-label={`Move down ${p.name}`}
                           disabled={visIdx >= filteredPartners.length - 1}
                           onClick={() => {
                             setSponsorsDraft(moveInVisibleList(sponsorsDraft, filteredPartners, p.id, 1));
@@ -5335,17 +4938,7 @@ function moveInVisibleList<T extends { id: number }>(
                             <FaExternalLinkAlt className="w-2.5 h-2.5" />
                           </a>
                         )}
-                        <button
-                          onClick={() => {
-                            setSponsorsDraft([...sponsorsDraft, { ...p, id: Date.now(), name: `${p.name} (Copy)` }]);
-                            markDirty("partners");
-                          }}
-                          className="p-1.5 rounded-lg bg-white border border-[#091529]/20 cursor-pointer"
-                          title="Duplicate partner"
-                        >
-                          <FaClone className="w-2.5 h-2.5" />
-                        </button>
-                        <button
+                        <button aria-label={`Delete ${p.name}`}
                           onClick={() => {
                             setSponsorsDraft(sponsorsDraft.filter((s) => s.id !== p.id));
                             markDirty("partners");
@@ -5412,7 +5005,7 @@ function moveInVisibleList<T extends { id: number }>(
                     <button
                       onClick={() =>
                         void optimisticSave("features", featuresDraft, site.features, "Tracks saved", {
-                          clearDirtyTab: "tracks",
+                          clearDirtyTab: JSON.stringify(stackDraft) === JSON.stringify(site.techStack) ? "tracks" : undefined,
                         })
                       }
                       className="crav-sticker-sm px-4 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer"
@@ -5428,7 +5021,7 @@ function moveInVisibleList<T extends { id: number }>(
                       className="border-2 border-[#091529]/15 bg-[#F4F7FC] rounded-2xl p-4 space-y-2"
                     >
                       <div className="flex items-center gap-2">
-                        <input
+                        <input aria-label="Track name"
                           type="text"
                           value={feat.title}
                           onChange={(e) => {
@@ -5439,7 +5032,7 @@ function moveInVisibleList<T extends { id: number }>(
                           }}
                           className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-[#091529]/25 text-sm font-bold"
                         />
-                        <button
+                        <button aria-label={`Move up ${feat.title}`}
                           disabled={idx === 0}
                           onClick={() => {
                             setFeaturesDraft(moveItem(featuresDraft, idx, -1));
@@ -5449,7 +5042,7 @@ function moveInVisibleList<T extends { id: number }>(
                         >
                           <FaArrowUp className="w-2.5 h-2.5" />
                         </button>
-                        <button
+                        <button aria-label={`Move down ${feat.title}`}
                           disabled={idx === featuresDraft.length - 1}
                           onClick={() => {
                             setFeaturesDraft(moveItem(featuresDraft, idx, 1));
@@ -5459,7 +5052,7 @@ function moveInVisibleList<T extends { id: number }>(
                         >
                           <FaArrowDown className="w-2.5 h-2.5" />
                         </button>
-                        <button
+                        <button aria-label={`Delete ${feat.title}`}
                           onClick={() => {
                             setFeaturesDraft(featuresDraft.filter((_, i) => i !== idx));
                             markDirty("tracks");
@@ -5469,7 +5062,7 @@ function moveInVisibleList<T extends { id: number }>(
                           <FaTrash className="w-3 h-3" />
                         </button>
                       </div>
-                      <textarea
+                      <textarea aria-label="Track description"
                         rows={2}
                         value={feat.description}
                         onChange={(e) => {
@@ -5492,7 +5085,7 @@ function moveInVisibleList<T extends { id: number }>(
                   <button
                     onClick={() =>
                       void optimisticSave("techStack", stackDraft, site.techStack, "Tech stack saved", {
-                        clearDirtyTab: "tracks",
+                        clearDirtyTab: JSON.stringify(featuresDraft) === JSON.stringify(site.features) ? "tracks" : undefined,
                       })
                     }
                     className="crav-sticker-sm px-4 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer"
@@ -5553,7 +5146,7 @@ function moveInVisibleList<T extends { id: number }>(
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E4ECFA] border border-[#091529]/25 text-xs font-bold"
                     >
                       {item}
-                      <button
+                      <button aria-label={`Remove ${item}`}
                         onClick={() => {
                           setStackDraft(stackDraft.filter((_, i) => i !== idx));
                           markDirty("tracks");
@@ -5578,27 +5171,6 @@ function moveInVisibleList<T extends { id: number }>(
                 </h2>
                 <div className="flex gap-2">
                   <button
-                    onClick={() => {
-                      const card = [
-                        "The Elite Club · Dept. of ECS, AIKTC",
-                        `📍 ${infoDraft.address}`,
-                        `📞 ${infoDraft.phone}`,
-                        `📧 ${infoDraft.email}`,
-                        `📸 ${infoDraft.instagramHandle} (${infoDraft.instagramUrl})`,
-                      ].join("\n");
-                      void copyText(card, "Contact card copied!");
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer"
-                  >
-                    <FaCopy className="w-3 h-3" /> Copy card
-                  </button>
-                  <button
-                    onClick={() => void copyText(infoDraft.address || "", "Address copied for Maps!")}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer"
-                  >
-                    Copy Address
-                  </button>
-                  <button
                     onClick={() =>
                       void optimisticSave("siteInfo", infoDraft, site.siteInfo, "Club info saved", {
                         clearDirtyTab: "info",
@@ -5613,7 +5185,7 @@ function moveInVisibleList<T extends { id: number }>(
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold mb-1">Instagram handle</label>
-                  <input
+                  <input aria-label="Instagram handle"
                     type="text"
                     value={infoDraft.instagramHandle}
                     onChange={(e) => {
@@ -5625,7 +5197,7 @@ function moveInVisibleList<T extends { id: number }>(
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">Instagram URL</label>
-                  <input
+                  <input aria-label="Instagram URL"
                     type="url"
                     value={infoDraft.instagramUrl}
                     onChange={(e) => {
@@ -5637,7 +5209,7 @@ function moveInVisibleList<T extends { id: number }>(
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">Phone</label>
-                  <input
+                  <input aria-label="Phone"
                     type="text"
                     value={infoDraft.phone}
                     onChange={(e) => {
@@ -5649,7 +5221,7 @@ function moveInVisibleList<T extends { id: number }>(
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">Email {infoDraft.email?.includes("@") ? <span className="text-[#0E7C94]">✓</span> : <span className="text-red-600">(!)</span>}</label>
-                  <input
+                  <input aria-label="Email"
                     type="email"
                     value={infoDraft.email}
                     onChange={(e) => {
@@ -5662,7 +5234,7 @@ function moveInVisibleList<T extends { id: number }>(
               </div>
               <div>
                 <label className="block text-xs font-bold mb-1">Campus address</label>
-                <input
+                <input aria-label="Campus address"
                   type="text"
                   value={infoDraft.address}
                   onChange={(e) => {
@@ -5674,7 +5246,7 @@ function moveInVisibleList<T extends { id: number }>(
               </div>
               <div>
                 <label className="block text-xs font-bold mb-1">Footer tagline</label>
-                <textarea
+                <textarea aria-label="Footer tagline"
                   rows={2}
                   value={infoDraft.tagline}
                   onChange={(e) => {
@@ -5715,7 +5287,7 @@ function moveInVisibleList<T extends { id: number }>(
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold mb-1">Hero Headline</label>
-                  <input
+                  <input aria-label="Hero Headline"
                     type="text"
                     value={pagesDraft.heroTitle}
                     onChange={(e) => {
@@ -5727,7 +5299,7 @@ function moveInVisibleList<T extends { id: number }>(
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">Footer Copyright</label>
-                  <input
+                  <input aria-label="Footer Copyright"
                     type="text"
                     value={pagesDraft.footerCopyright}
                     onChange={(e) => {
@@ -5739,7 +5311,7 @@ function moveInVisibleList<T extends { id: number }>(
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">Primary CTA Label</label>
-                  <input
+                  <input aria-label="Primary CTA Label"
                     type="text"
                     value={pagesDraft.heroPrimaryCta}
                     onChange={(e) => {
@@ -5751,7 +5323,7 @@ function moveInVisibleList<T extends { id: number }>(
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">Primary CTA Link</label>
-                  <input
+                  <input aria-label="Primary CTA Link"
                     type="text"
                     value={pagesDraft.heroPrimaryLink}
                     onChange={(e) => {
@@ -5765,7 +5337,7 @@ function moveInVisibleList<T extends { id: number }>(
 
               <div>
                 <label className="block text-xs font-bold mb-1">Hero Subheadline</label>
-                <textarea
+                <textarea aria-label="Hero Subheadline"
                   rows={2}
                   value={pagesDraft.heroSubtitle}
                   onChange={(e) => {
@@ -5814,12 +5386,10 @@ function moveInVisibleList<T extends { id: number }>(
           {/* FACULTY DIRECTORY */}
           {tab === "faculty" && canAccessTab("faculty") && (
             <FacultyManager
-              adminKey={adminKey}
-              authUser={authUser || undefined}
               faculty={facultyDraft}
               readOnly={effectiveReadOnly}
               onSave={(next, prev, label, allowUndo = true) => {
-                void optimisticSave("faculty", next, prev, label, {
+                return optimisticSave("faculty", next, prev, label, {
                   allowUndo,
                   applyLocal: (d) => setFacultyDraft(d),
                 });
@@ -5831,12 +5401,10 @@ function moveInVisibleList<T extends { id: number }>(
           {/* MEDIA TAB SHOWCASE */}
           {tab === "showcase" && canAccessTab("showcase") && (
             <MediaShowcaseManager
-              adminKey={adminKey}
-              authUser={authUser || undefined}
               posts={mediaGalleryDraft}
               readOnly={effectiveReadOnly}
               onSave={(next, prev, label, allowUndo = true) => {
-                void optimisticSave("mediaGallery", next, prev, label, {
+                return optimisticSave("mediaGallery", next, prev, label, {
                   allowUndo,
                   applyLocal: (d) => setMediaGalleryDraft(d),
                 });
@@ -5845,13 +5413,13 @@ function moveInVisibleList<T extends { id: number }>(
             />
           )}
 
+          {tab === "discover" && effectiveIsOwner && <DiscoverManager />}
+
           {/* ISSUED CLUB PASSES */}
-          {tab === "passes" && (
+          {tab === "passes" && effectiveIsOwner && (
             <PassesManager
-              adminKey={adminKey}
-              authUser={authUser}
               isOwner={Boolean(authSession?.isOwner && !previewAsUser)}
-              onToast={(type, msg) => pushToast(type, msg)}
+              onToast={pushToast}
             />
           )}
 
@@ -5859,7 +5427,6 @@ function moveInVisibleList<T extends { id: number }>(
           {tab === "roles" && authSession?.isOwner && !previewAsUser && (
             <>
               <RolesManager
-                adminKey={adminKey}
                 users={roleUsers}
               activityLog={site.activityLog}
               onUsersChange={setRoleUsers}
@@ -5871,8 +5438,7 @@ function moveInVisibleList<T extends { id: number }>(
               onToast={(type, text) => pushToast(type, text)}
               />
               <AttendancePanel
-                adminKey={adminKey}
-                onToast={(type, msg) => pushToast(type, msg)}
+                onToast={pushToast}
               />
             </>
           )}
@@ -5880,6 +5446,7 @@ function moveInVisibleList<T extends { id: number }>(
           {/* BACKUP */}
           {tab === "backup" && (
             <div className="space-y-5">
+              {effectiveIsOwner && <SetupPanel />}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-6 space-y-4">
                   <h2 className="font-display text-3xl uppercase text-[#091529]">Export</h2>
@@ -5888,54 +5455,7 @@ function moveInVisibleList<T extends { id: number }>(
                       onClick={handleExportBackup}
                       className="crav-sticker-sm w-full py-2.5 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase cursor-pointer flex items-center justify-center gap-2"
                     >
-                      <FaDownload /> Download Full JSON Backup
-                    </button>
-                    <button
-                      onClick={() => {
-                        const diag = {
-                          exportedAt: new Date().toISOString(),
-                          cms: { events: eventsDraft, teamMembers: teamDraft, faculty: site.faculty, mediaGallery: site.mediaGallery, faqs: faqsDraft, sponsors: sponsorsDraft, features: featuresDraft, techStack: stackDraft, siteInfo: infoDraft, sitePages: site.sitePages, announcement: bannerDraft, maintenance: maintenanceDraft },
-                          workspace: {
-                            tasks: localStorage.getItem("elite_ws_tasks"),
-                            notes: localStorage.getItem("elite_ws_notes"),
-                            scratchpad,
-                            pinnedEventIds,
-                            budget: localStorage.getItem("elite_2027_budget"),
-                            checkins: localStorage.getItem("elite_2027_checkins"),
-                            agenda: localStorage.getItem("elite_2027_agenda"),
-                            bookmarks: localStorage.getItem("elite_2027_bookmarks"),
-                          },
-                        };
-                        downloadFile(`elite-full-diagnostic-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(diag, null, 2), "application/json");
-                        pushToast("ok", "Full Diagnostic JSON exported!");
-                      }}
-                      className="w-full py-2.5 rounded-full border-2 border-[#091529] bg-[#F2A900] text-[#091529] text-xs font-extrabold uppercase cursor-pointer flex items-center justify-center gap-2"
-                    >
-                      <FaDatabase /> Export Full Diagnostic JSON
-                    </button>
-                    <button
-                      onClick={handleExportTeamCsv}
-                      className="w-full py-2.5 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer flex items-center justify-center gap-2"
-                    >
-                      <FaFileCsv /> Export Team CSV
-                    </button>
-                    <button
-                      onClick={handleExportEventsCsv}
-                      className="w-full py-2.5 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer flex items-center justify-center gap-2"
-                    >
-                      <FaFileCsv /> Export Events CSV
-                    </button>
-                    <button
-                      onClick={handleExportPartnersCsv}
-                      className="w-full py-2.5 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer flex items-center justify-center gap-2"
-                    >
-                      <FaFileCsv /> Export Partners CSV
-                    </button>
-                    <button
-                      onClick={handleExportLogCsv}
-                      className="w-full py-2.5 rounded-full border-2 border-[#091529]/25 bg-[#F4F7FC] text-xs font-bold cursor-pointer flex items-center justify-center gap-2"
-                    >
-                      <FaHistory /> Export Activity Log CSV
+                      <FaDownload /> Download site content JSON
                     </button>
                   </div>
                 </div>
@@ -5978,37 +5498,7 @@ function moveInVisibleList<T extends { id: number }>(
                       </div>
                     </div>
                   )}
-                  <div className="pt-3 border-t border-[#091529]/10">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#43526B] mb-2">
-                      Section JSON Exports
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        onClick={() => handleExportSectionJson("events", eventsDraft)}
-                        className="px-3 py-1 rounded-full bg-[#E4ECFA] text-[11px] font-bold cursor-pointer"
-                      >
-                        Events
-                      </button>
-                      <button
-                        onClick={() => handleExportSectionJson("teamMembers", teamDraft)}
-                        className="px-3 py-1 rounded-full bg-[#E4ECFA] text-[11px] font-bold cursor-pointer"
-                      >
-                        Team
-                      </button>
-                      <button
-                        onClick={() => handleExportSectionJson("faqs", faqsDraft)}
-                        className="px-3 py-1 rounded-full bg-[#E4ECFA] text-[11px] font-bold cursor-pointer"
-                      >
-                        FAQs
-                      </button>
-                      <button
-                        onClick={() => handleExportSectionJson("sponsors", sponsorsDraft)}
-                        className="px-3 py-1 rounded-full bg-[#E4ECFA] text-[11px] font-bold cursor-pointer"
-                      >
-                        Partners
-                      </button>
-                    </div>
-                  </div>
+
                 </div>
               </div>
               <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-5 flex flex-wrap items-center justify-between gap-3">
@@ -6018,8 +5508,8 @@ function moveInVisibleList<T extends { id: number }>(
                 </div>
                 <button
                   onClick={() => {
-                    localStorage.removeItem("elite_draft_event");
-                    localStorage.removeItem("elite_draft_member");
+                    sessionStorage.removeItem("elite_draft_event");
+                    sessionStorage.removeItem("elite_draft_member");
                     pushToast("info", "Cleared local editor draft cache.");
                   }}
                   className="px-3.5 py-1.5 rounded-full border-2 border-[#091529]/25 text-xs font-bold hover:bg-[#E4ECFA] cursor-pointer"
@@ -6029,12 +5519,13 @@ function moveInVisibleList<T extends { id: number }>(
               </div>
             </div>
           )}
+          </fieldset>
         </section>
       </div>
 
       {/* FLOATING UNSAVED CHANGES BAR */}
-      {isCurrentTabDirty && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 bg-[#091529] text-[#F4F7FC] border-2 border-[#F2A900] rounded-full px-5 py-2.5 shadow-[4px_4px_0px_0px_#1246B5] flex items-center gap-4 text-xs font-bold">
+      {isCurrentTabDirty && !effectiveReadOnly && (
+        <div className="fixed w-[min(94vw,25rem)] justify-between bottom-5 left-1/2 -translate-x-1/2 z-40 bg-[#091529] text-[#F4F7FC] border-2 border-[#F2A900] rounded-full px-5 py-2.5 shadow-[4px_4px_0px_0px_#1246B5] flex items-center gap-4 text-xs font-bold">
           <span className="text-[#F2A900]">Unsaved changes</span>
           <button
             onClick={() => discardTab(tab)}
@@ -6042,7 +5533,7 @@ function moveInVisibleList<T extends { id: number }>(
           >
             Discard
           </button>
-          <button
+          <button ref={saveButton} disabled={syncState === "syncing"}
             onClick={() => {
               if (tab === "faqs")
                 void optimisticSave("faqs", faqsDraft, site.faqs, "FAQs saved", {
@@ -6052,14 +5543,7 @@ function moveInVisibleList<T extends { id: number }>(
                 void optimisticSave("sponsors", sponsorsDraft, site.sponsors, "Partners saved", {
                   clearDirtyTab: "partners",
                 });
-              if (tab === "tracks") {
-                void optimisticSave("features", featuresDraft, site.features, "Tracks saved", {
-                  clearDirtyTab: "tracks",
-                });
-                void optimisticSave("techStack", stackDraft, site.techStack, "Stack saved", {
-                  clearDirtyTab: "tracks",
-                });
-              }
+              if (tab === "tracks") void saveGroup("tracks");
               if (tab === "info")
                 void optimisticSave("siteInfo", infoDraft, site.siteInfo, "Club info saved", {
                   clearDirtyTab: "info",
@@ -6068,22 +5552,7 @@ function moveInVisibleList<T extends { id: number }>(
                 void optimisticSave("sitePages", pagesDraft, site.sitePages, "Site pages saved", {
                   clearDirtyTab: "pages",
                 });
-              if (tab === "banner") {
-                void optimisticSave(
-                  "announcement",
-                  bannerDraft,
-                  site.announcement,
-                  "Banner updated",
-                  { clearDirtyTab: "banner" }
-                );
-                void optimisticSave(
-                  "maintenance",
-                  maintenanceDraft,
-                  site.maintenance,
-                  "Notice saved",
-                  { clearDirtyTab: "banner" }
-                );
-              }
+              if (tab === "banner") void saveGroup("banner");
             }}
             className="px-3 py-1 rounded-full bg-[#F2A900] text-[#091529] font-extrabold cursor-pointer"
           >
@@ -6093,7 +5562,7 @@ function moveInVisibleList<T extends { id: number }>(
       )}
 
       {/* TOAST STACK */}
-      <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none">
+      <div aria-live="polite" className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}
@@ -6120,7 +5589,7 @@ function moveInVisibleList<T extends { id: number }>(
               )}
               <button
                 onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
-                className="opacity-60 hover:opacity-100 cursor-pointer"
+                aria-label="Dismiss notification" className="opacity-60 hover:opacity-100 cursor-pointer"
               >
                 <FaTimes className="w-3 h-3" />
               </button>
@@ -6181,7 +5650,7 @@ function moveInVisibleList<T extends { id: number }>(
             </div>
             <div className="p-4 border-b border-[#091529]/10 space-y-2.5">
               <div className="flex gap-2">
-                <button
+                <button hidden={!canAssignTeam}
                   onClick={() =>
                     setAssignModal({ ...assignModal, targetType: "team", search: "" })
                   }
@@ -6191,7 +5660,7 @@ function moveInVisibleList<T extends { id: number }>(
                 >
                   Team ({teamDraft.length})
                 </button>
-                <button
+                <button hidden={!canAssignEvent}
                   onClick={() =>
                     setAssignModal({ ...assignModal, targetType: "events", search: "" })
                   }
@@ -6336,17 +5805,6 @@ function moveInVisibleList<T extends { id: number }>(
               </div>
               <div className="flex gap-2">
                 <button
-                  onClick={() =>
-                    void copyText(
-                      lightboxItem.pathname.split("/").pop() || lightboxItem.pathname,
-                      "Filename copied"
-                    )
-                  }
-                  className="px-3 py-1.5 rounded-full bg-[#F4F7FC] border border-[#091529]/25 font-bold cursor-pointer"
-                >
-                  Copy Name
-                </button>
-                <button
                   onClick={() => void copyText(lightboxItem.url, "URL copied")}
                   className="px-3 py-1.5 rounded-full bg-[#1246B5] text-white font-bold cursor-pointer"
                 >
@@ -6366,9 +5824,9 @@ function moveInVisibleList<T extends { id: number }>(
 
       {/* COMMAND PALETTE (Cmd/Ctrl + K) */}
       {quickJumpOpen && (
-        <div
-          onClick={() => setQuickJumpOpen(false)}
-          className="fixed inset-0 z-50 bg-[#091529]/50 backdrop-blur-xs flex items-start justify-center pt-20 p-4"
+        <DialogLayer label="Quick jump"
+          close={() => setQuickJumpOpen(false)}
+          className="fixed inset-0 z-50 bg-[#091529]/50 backdrop-blur-xs flex justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -6379,6 +5837,10 @@ function moveInVisibleList<T extends { id: number }>(
               <input
                 type="text"
                 autoFocus
+                aria-label="Search admin sections, events and members"
+                onKeyDown={event => {
+                  if (event.key === "Enter" && matchingSections.length === 1) setTab(matchingSections[0].id);
+                }}
                 value={quickJumpQuery}
                 onChange={(e) => setQuickJumpQuery(e.target.value)}
                 placeholder="Jump to section, event, member, or action..."
@@ -6391,76 +5853,31 @@ function moveInVisibleList<T extends { id: number }>(
                 Esc
               </button>
             </div>
-            <div className="max-h-80 overflow-y-auto p-2 space-y-2">
-              <div>
+            <div className="max-h-[min(60dvh,28rem)] overflow-y-auto p-2 space-y-2">
+              {matchingSections.length > 0 && <div className="grid grid-cols-2 gap-1">
+                {matchingSections.map(item => <button key={item.id} onClick={() => setTab(item.id)}
+                  className="text-left p-2 text-sm font-semibold rounded-lg hover:bg-[#E4ECFA]">{item.label}</button>)}
+              </div>}
+              {qjQuery && !matchingSections.length && !qjEvents.length && !qjTeam.length &&
+                <p role="status" className="text-sm p-3">No matching section, event or member.</p>}
+              {!qjQuery && <div>
                 <p className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#43526B]">
                   Quick Actions
                 </p>
-                <button
-                  onClick={() => {
-                    setTab("events");
-                    setEditingEvent({
-                      id: Date.now(),
-                      title: "",
-                      date: "",
-                      time: "10:00 AM - 01:00 PM",
-                      venue: "",
-                      type: "Workshop",
-                      description: "",
-                      registrationLink: "",
-                      image: "",
-                      spots: 60,
-                      registered: 0,
-                      isPast: false,
-                      isDraft: true,
-                    });
-                    setQuickJumpOpen(false);
-                  }}
+                {canAccessTab("events") && !effectiveReadOnly && <button
+                  onClick={startEvent}
                   className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold cursor-pointer"
                 >
                   + Create New Event
-                </button>
-                <button
-                  onClick={() => {
-                    setTab("team");
-                    setEditingMember({
-                      id: Date.now(),
-                      name: "",
-                      role: "Core Member",
-                      department: "Electronics & Computer Science Engineering",
-                      year: "Third Year",
-                      image: "",
-                      bio: "",
-                      gradient: "from-[#1246B5] to-[#2E6FF2]",
-                      isLead: false,
-                      generation: 2,
-                    });
-                    setQuickJumpOpen(false);
-                  }}
+                </button>}
+                {canAccessTab("team") && !effectiveReadOnly && <button
+                  onClick={startMember}
                   className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold cursor-pointer"
                 >
                   + Add Team Member
-                </button>
-                <button
-                  onClick={() => {
-                    setTab("banner");
-                    setQuickJumpOpen(false);
-                  }}
-                  className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold cursor-pointer"
-                >
-                  Manage Announcement Banner
-                </button>
-                <button
-                  onClick={() => {
-                    handleExportBackup();
-                    setQuickJumpOpen(false);
-                  }}
-                  className="w-full px-3 py-2 rounded-xl hover:bg-[#E4ECFA] text-left text-xs font-bold cursor-pointer"
-                >
-                  Download JSON Backup
-                </button>
-              </div>
-              {qjEvents.length > 0 && (
+                </button>}
+              </div>}
+              {qjQuery && qjEvents.length > 0 && (
                 <div>
                   <p className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#43526B]">
                     Events
@@ -6482,7 +5899,7 @@ function moveInVisibleList<T extends { id: number }>(
                   ))}
                 </div>
               )}
-              {qjTeam.length > 0 && (
+              {qjQuery && qjTeam.length > 0 && (
                 <div>
                   <p className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#43526B]">
                     Team
@@ -6506,7 +5923,7 @@ function moveInVisibleList<T extends { id: number }>(
               )}
             </div>
           </div>
-        </div>
+        </DialogLayer>
       )}
       {/* KEYBOARD SHORTCUTS CHEAT SHEET */}
       {shortcutsOpen && (
@@ -6545,6 +5962,6 @@ function moveInVisibleList<T extends { id: number }>(
           </div>
         </div>
       )}
-    </main>
+    </div>
   );
 }

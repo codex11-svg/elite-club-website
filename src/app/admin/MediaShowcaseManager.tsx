@@ -25,11 +25,9 @@ import type { MediaPost } from "@/types";
 import { compressImageToWebp, formatBytes } from "@/lib/imageToWebp";
 
 interface MediaShowcaseManagerProps {
-  adminKey: string;
-  authUser?: string;
   posts: MediaPost[];
   readOnly?: boolean;
-  onSave: (next: MediaPost[], prev: MediaPost[], label: string, allowUndo?: boolean) => void;
+  onSave: (next: MediaPost[], prev: MediaPost[], label: string, allowUndo?: boolean) => Promise<boolean>;
   onToast: (type: "ok" | "err" | "info", text: string) => void;
 }
 
@@ -69,8 +67,6 @@ const emptyPost = (): MediaPost => ({
 });
 
 export default function MediaShowcaseManager({
-  adminKey,
-  authUser,
   posts,
   readOnly = false,
   onSave,
@@ -96,10 +92,6 @@ export default function MediaShowcaseManager({
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const authHeaders: Record<string, string> = {
-    "x-admin-key": adminKey,
-    ...(authUser ? { "x-admin-user": authUser } : {}),
-  };
 
   const filtered = posts.filter((p) => {
     if (catFilter !== "All" && p.category !== catFilter) return false;
@@ -118,7 +110,6 @@ export default function MediaShowcaseManager({
     formData.append("category", "showcase");
     const res = await fetch("/api/media", {
       method: "POST",
-      headers: authHeaders,
       body: formData,
     });
     const json = await res.json();
@@ -259,7 +250,9 @@ export default function MediaShowcaseManager({
     }
   };
 
-  const handleSaveModal = () => {
+  const [saving, setSaving] = useState(false);
+  const handleSaveModal = async () => {
+    if (saving || uploading || readOnly) return;
     if (!editing) return;
     if (!editing.image.trim()) {
       onToast("err", "An image URL or uploaded photo is required.");
@@ -275,13 +268,15 @@ export default function MediaShowcaseManager({
     const next = isNew
       ? [clean, ...posts]
       : posts.map((p) => (p.id === clean.id ? clean : p));
-    onSave(
+    setSaving(true);
+    const saved = await onSave(
       next,
       posts,
       isNew ? `Added media post: ${clean.title}` : `Updated media post: ${clean.title}`,
       true
     );
-    setEditing(null);
+    setSaving(false);
+    if (saved) setEditing(current => current === editing ? null : current);
   };
 
   const handleToggleFeatured = (post: MediaPost) => {
@@ -372,7 +367,7 @@ export default function MediaShowcaseManager({
           </div>
           <div>
             <h2 className="font-display text-xl sm:text-2xl font-black text-[#091529] leading-tight">
-              Media Tab Showcase
+              Public gallery
             </h2>
             <p className="text-xs sm:text-sm text-[#43526B] mt-0.5">
               Select multiple photos at once — every image is auto-compressed to sharp{" "}
@@ -891,7 +886,7 @@ export default function MediaShowcaseManager({
                 </button>
                 <button
                   type="button"
-                  onClick={handleSaveModal}
+                  disabled={saving || uploading} onClick={handleSaveModal}
                   className="px-5 py-2 rounded-xl text-xs font-extrabold bg-[#1246B5] text-[#F4F7FC] border-2 border-[#091529] shadow-[2px_2px_0px_0px_#091529] inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <FaCheck className="w-3 h-3" />

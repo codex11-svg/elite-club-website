@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useStoredObject } from "@/lib/useStoredObject";
 import { motion } from "framer-motion";
 import { FaInstagram, FaShareAlt, FaWhatsapp, FaCheck } from "react-icons/fa";
 
@@ -15,7 +16,7 @@ const reactions = [
 
 export default function Newsletter() {
   const [shared, setShared] = useState(false);
-  const [counts, setCounts] = useState<Record<string, number>>({
+  const [counts, setCounts] = useStoredObject<Record<string, number>>("elite_club_reactions", {
     fire: 0,
     hyped: 0,
     joining: 0,
@@ -23,25 +24,8 @@ export default function Newsletter() {
   });
   const [lastPopped, setLastPopped] = useState<string | null>(null);
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("elite_club_reactions");
-      if (saved) setCounts(JSON.parse(saved));
-    } catch {
-      // Ignore storage access errors
-    }
-  }, []);
-
   const handleReact = (id: string) => {
-    setCounts((prev) => {
-      const next = { ...prev, [id]: (prev[id] || 0) + 1 };
-      try {
-        localStorage.setItem("elite_club_reactions", JSON.stringify(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
+    setCounts({ ...counts, [id]: (counts[id] || 0) + 1 });
     setLastPopped(id);
     setTimeout(() => setLastPopped(null), 260);
   };

@@ -1,6 +1,10 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from "react";
+import { defaultFaculty } from "./defaultFaculty";
+export { defaultFaculty };
+import type { SitePayload } from "./sitePayload";
+import { usePathname } from "next/navigation";
+import { createContext, useContext, useEffect, useMemo, useState, useCallback, type ReactNode } from "react";
 import type { Event, TeamMember, FacultyMember, MediaPost, FAQ, Sponsor } from "@/types";
 import {
   events as defaultEvents,
@@ -130,37 +134,6 @@ export const defaultMaintenance: MaintenanceConfig = {
   message: "We are updating the Elite Club website with fresh events. Check back in a few minutes!",
 };
 
-export const defaultFaculty: FacultyMember[] = [
-  {
-    id: 1,
-    name: "Dr Geeta Tushar Desai",
-    designation: "Head of Department & Faculty Mentor",
-    department: "Electronics & Computer Science Engineering, AIKTC",
-    joiningDate: "July 18, 2016",
-    email: "hod.et@aiktc.ac.in",
-    specialization: "Image Processing, Machine learning and remote sensing",
-    image: "/faculty/dr-geeta-desai.jpg",
-    bio: "Guiding the Department of Electronics & Computer Science Engineering and mentoring The Elite Club at AIKTC, New Panvel.",
-    coursesTaught: "",
-    awards: "",
-    isVisible: true,
-  },
-  {
-    id: 2,
-    name: "Muhammed Ismaeel Ab Saeed Shaikh",
-    designation: "Faculty Coordinator",
-    department: "Electronics & Computer Science Engineering, AIKTC",
-    joiningDate: "January 7, 2025",
-    email: "ismaeel.shaikh123@gmail.com",
-    specialization: "Cyber security, Networking, Electronic Devices, Linux, Embedded System.",
-    image: "/faculty/prof-ismaeel-shaikh.jpg",
-    bio: "Supporting hands-on technical initiatives, embedded systems labs, networking workshops, and cybersecurity learning with The Elite Club.",
-    coursesTaught: "",
-    awards: "",
-    isVisible: true,
-  },
-];
-
 export const defaultMediaGallery: MediaPost[] = [];
 
 type ContentShape = {
@@ -180,6 +153,7 @@ type ContentShape = {
 };
 
 export interface SiteContentState extends ContentShape {
+  editorStatus?: "loading" | "ready" | "failed";
   refreshContent: () => Promise<void>;
   applyServerContent: (content: Record<string, unknown>) => void;
   patchSection: <K extends keyof ContentShape>(section: K, value: ContentShape[K]) => void;
@@ -208,57 +182,14 @@ const SiteContentContext = createContext<SiteContentState>({
   patchSection: () => {},
 });
 
-const CACHE_KEY = "elite_site_content_cache_v1";
-
-function readCachedContent(): ContentShape | null {
-  try {
-    const raw = localStorage.getItem(CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ContentShape>;
-    if (!parsed || typeof parsed !== "object") return null;
-    return { ...DEFAULT_STATE, ...parsed };
-  } catch {
-    return null;
-  }
-}
-
-function writeCachedContent(data: ContentShape): void {
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(data));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-async function fetchMergedContent(): Promise<ContentShape | null> {
-  try {
-    const contentRes = await fetch("/api/content", { cache: "no-store" });
-    const content = contentRes.ok ? await contentRes.json() : {};
-    const hasCmsEvents = Array.isArray(content?.events);
-    const hasCmsTeam = Array.isArray(content?.teamMembers);
-
-    let assignments = { team: {} as Record<string, string>, events: {} as Record<string, string> };
-    let legacyEvents: Event[] = [];
-
-    if (!hasCmsEvents || !hasCmsTeam) {
-      const [assignmentsRes, legacyEventsRes] = await Promise.all([
-        fetch("/api/media/assignments", { cache: "no-store" }),
-        !hasCmsEvents ? fetch("/api/events", { cache: "no-store" }) : Promise.resolve(null),
-      ]);
-      if (assignmentsRes.ok) {
-        assignments = await assignmentsRes.json();
-      }
-      if (legacyEventsRes && legacyEventsRes.ok) {
-        const legacyEventsJson = await legacyEventsRes.json();
-        legacyEvents = Array.isArray(legacyEventsJson?.events) ? legacyEventsJson.events : [];
-      }
-    }
-
+function mergeContent({content, assignments, legacyEvents = []}: SitePayload): ContentShape {
+    const hasCmsTeam = Array.isArray(content.teamMembers);
+    const hasCmsEvents = Array.isArray(content.events);
     const teamMap: Record<string, string> = assignments?.team || {};
     const eventMap: Record<string, string> = assignments?.events || {};
 
     const baseEvents: Event[] = hasCmsEvents
-      ? content.events
+      ? content.events!
       : [...legacyEvents, ...defaultEvents];
 
     const mergedEvents = baseEvents.map((ev) => ({
@@ -266,7 +197,7 @@ async function fetchMergedContent(): Promise<ContentShape | null> {
       image: hasCmsEvents ? (ev.image ?? "") : eventMap[String(ev.id)] || ev.image || "",
     }));
 
-    const baseTeam: TeamMember[] = hasCmsTeam ? content.teamMembers : defaultTeamMembers;
+    const baseTeam: TeamMember[] = hasCmsTeam ? content.teamMembers! : defaultTeamMembers;
 
     const mergedTeam = baseTeam.map((m) => ({
       ...m,
@@ -300,13 +231,23 @@ async function fetchMergedContent(): Promise<ContentShape | null> {
           : defaultMaintenance,
       activityLog: Array.isArray(content?.activityLog) ? content.activityLog : [],
     };
+}
+
+async function fetchMergedContent(editor: boolean): Promise<ContentShape | null> {
+  try {
+    const res = await fetch(editor ? "/api/content?editor=1&merged=1" : "/api/content?merged=1", { cache: "no-store" });
+    return res.ok ? mergeContent(await res.json()) : null;
   } catch {
     return null;
   }
 }
 
-export function SiteContentProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<ContentShape>(DEFAULT_STATE);
+export function SiteContentProvider({ children, initial }: { children: ReactNode; initial: SitePayload }) {
+  const editor = usePathname() === "/admin";
+  const [editorStatus, setEditorStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const published = useMemo(() => mergeContent(initial), [initial]);
+  const [state, setState] = useState(published);
+  const [refreshed, setRefreshed] = useState<ContentShape>();
 
   const applyServerContent = useCallback((content: Record<string, unknown>) => {
     setState((prev) => {
@@ -347,7 +288,6 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
           ? (content.activityLog as ActivityEntry[])
           : prev.activityLog,
       };
-      writeCachedContent(next);
       return next;
     });
   }, []);
@@ -356,7 +296,6 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     <K extends keyof ContentShape>(section: K, value: ContentShape[K]) => {
       setState((prev) => {
         const next = { ...prev, [section]: value };
-        writeCachedContent(next);
         return next;
       });
     },
@@ -364,35 +303,30 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
   );
 
   const refreshContent = useCallback(async () => {
-    const next = await fetchMergedContent();
+    const next = await fetchMergedContent(editor);
     if (next) {
-      setState(next);
-      writeCachedContent(next);
+      if (editor) setState(next);
+      else setRefreshed(next);
     }
-  }, []);
+  }, [editor]);
 
   useEffect(() => {
     let cancelled = false;
-    const cached = readCachedContent();
-    if (cached) {
-      window.setTimeout(() => {
-        if (!cancelled) setState(cached);
-      }, 0);
-    }
-    fetchMergedContent().then((next) => {
-      if (!cancelled && next) {
-        setState(next);
-        writeCachedContent(next);
-      }
+    try { localStorage.removeItem("elite_site_content_cache_v1"); } catch {}
+    if (!editor) return;
+    fetchMergedContent(true).then((next) => {
+      if (cancelled) return;
+      if (next) setState(next);
+      setEditorStatus(next ? "ready" : "failed");
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [editor]);
 
   return (
     <SiteContentContext.Provider
-      value={{ ...state, refreshContent, applyServerContent, patchSection }}
+      value={{ ...(editor ? state : refreshed ?? published), editorStatus, refreshContent, applyServerContent, patchSection }}
     >
       {children}
     </SiteContentContext.Provider>

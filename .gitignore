@@ -1,3 +1,12 @@
 
 node_modules/
 .next/
+
+*.tsbuildinfo
+.env*
+!.env.example
+private-exports/
+
+.vercel/
+
+.DS_Store

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   FaIdBadge,
   FaDownload,
@@ -13,7 +13,10 @@ import {
   FaExternalLinkAlt,
 } from "react-icons/fa";
 
+import EventAttendance from "./EventAttendance";
+
 interface IssuedPassRecord {
+  status: string;
   id: string;
   passId: string;
   passType: "student" | "faculty";
@@ -27,58 +30,68 @@ interface IssuedPassRecord {
 }
 
 interface PassesManagerProps {
-  adminKey: string;
-  authUser?: string;
   isOwner: boolean;
   onToast: (type: "ok" | "err" | "info", text: string) => void;
 }
 
 export default function PassesManager({
-  adminKey,
-  authUser = "",
   isOwner,
   onToast,
 }: PassesManagerProps) {
   const [passes, setPasses] = useState<IssuedPassRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [filterType, setFilterType] = useState<"all" | "student" | "faculty">("all");
   const [verifyInput, setVerifyInput] = useState("");
   const [verifyResult, setVerifyResult] = useState<IssuedPassRecord | "not_found" | null>(null);
 
-  const buildHeaders = useCallback((): Record<string, string> => {
-    const h: Record<string, string> = {};
-    if (adminKey) h["x-admin-key"] = adminKey;
-    if (authUser) h["x-admin-user"] = authUser;
-    return h;
-  }, [adminKey, authUser]);
-
-  const loadPasses = useCallback(async () => {
-    setLoading(true);
+  const [replacement, setReplacement] = useState("");
+  async function decide(passId: string, status: string) {
+    if (status === "rotate" && !window.confirm("Have you verified identity? This immediately revokes the old code.")) return;
     try {
       const res = await fetch("/api/passes", {
-        headers: buildHeaders(),
-        cache: "no-store",
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passId, status }),
       });
-      const json = (await res.json().catch(() => ({}))) as {
-        passes?: IssuedPassRecord[];
-        error?: string;
-      };
-      if (!res.ok) {
-        onToast("err", json.error || "Could not load issued passes.");
-        return;
-      }
-      setPasses(Array.isArray(json.passes) ? json.passes : []);
-    } catch {
-      onToast("err", "Network error loading passes.");
-    } finally {
-      setLoading(false);
-    }
-  }, [buildHeaders, onToast]);
+      const result = await res.json();
+      if (!res.ok) return onToast("err", result.error);
+      setReplacement(result.accessCode ? passId + " · " + result.accessCode : "");
+      setVerifyResult(null);
+      setRefresh(value => value + 1);
+      onToast("ok", "Membership updated.");
+    } catch { onToast("err", "Could not update membership."); }
+  }
 
+  const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    void loadPasses();
-  }, [loadPasses]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      try {
+        const res = await fetch("/api/passes", {
+          signal,
+          cache: "no-store",
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          passes?: IssuedPassRecord[];
+          error?: string;
+        };
+        if (signal.aborted) return;
+        if (!res.ok) {
+          onToast("err", json.error || "Could not load issued passes.");
+          return;
+        }
+        setPasses(Array.isArray(json.passes) ? json.passes : []);
+      } catch {
+        if (!signal.aborted) onToast("err", "Network error loading passes.");
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [onToast, refresh]);
 
   const studentCount = useMemo(
     () => passes.filter((p) => p.passType === "student").length,
@@ -92,6 +105,7 @@ export default function PassesManager({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return passes.filter((p) => {
+      if (statusFilter !== "all" && p.status !== statusFilter) return false;
       if (filterType !== "all" && p.passType !== filterType) return false;
       if (!q) return true;
       return (
@@ -101,7 +115,7 @@ export default function PassesManager({
         p.subtitle.toLowerCase().includes(q)
       );
     });
-  }, [passes, search, filterType]);
+  }, [passes, search, filterType, statusFilter]);
 
   const handleVerify = (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,7 +128,6 @@ export default function PassesManager({
   const handleDownloadCsv = async () => {
     try {
       const res = await fetch("/api/passes?format=csv", {
-        headers: buildHeaders(),
         cache: "no-store",
       });
       if (!res.ok) {
@@ -142,7 +155,7 @@ export default function PassesManager({
     try {
       const res = await fetch("/api/passes", {
         method: "DELETE",
-        headers: { "Content-Type": "application/json", ...buildHeaders() },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ passId }),
       });
       if (!res.ok) {
@@ -161,7 +174,7 @@ export default function PassesManager({
     try {
       const res = await fetch("/api/passes", {
         method: "DELETE",
-        headers: { "Content-Type": "application/json", ...buildHeaders() },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ clearAll: true }),
       });
       if (!res.ok) {
@@ -185,10 +198,10 @@ export default function PassesManager({
           </div>
           <div>
             <h2 className="font-display text-3xl uppercase text-[#091529] leading-none">
-              Issued <span className="text-[#1246B5]">Club Passes</span>
+              Membership <span className="text-[#1246B5]">review</span>
             </h2>
             <p className="text-xs text-[#43526B] mt-1">
-              Verify, search, and export Student &amp; Faculty passes generated via Build My Pass.
+              Verify identity before approving. {passes.filter(p => p.status === "pending").length} pending · {passes.filter(p => p.status === "approved").length} approved
             </p>
           </div>
         </div>
@@ -204,7 +217,7 @@ export default function PassesManager({
           </a>
           <button
             type="button"
-            onClick={() => void loadPasses()}
+            onClick={() => { setLoading(true); setRefresh(value => value + 1); }}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F4F7FC] border-2 border-[#091529]/25 text-xs font-bold cursor-pointer"
           >
@@ -278,7 +291,7 @@ export default function PassesManager({
                 "No issued pass found with that ID."
               ) : (
                 <span className="inline-flex items-center gap-1.5">
-                  <FaCheckCircle /> Valid {verifyResult.passType} pass — {verifyResult.name} ({verifyResult.subtitle} · {verifyResult.group})
+                  <FaCheckCircle /> {verifyResult.status} {verifyResult.passType} application — {verifyResult.name} ({verifyResult.subtitle} · {verifyResult.group})
                 </span>
               )}
             </span>
@@ -286,6 +299,11 @@ export default function PassesManager({
         </form>
       </div>
 
+      <EventAttendance refresh={refresh} />
+      {replacement && <p role="status" className="rounded-2xl bg-[#091529] text-white break-all p-5">
+        Private replacement code · <code className="select-all">{replacement}</code>
+        <button className="underline ml-4" onClick={() => setReplacement("")}>Dismiss</button>
+      </p>}
       {/* Filters & Table */}
       <div className="bg-white border-2 border-[#091529] rounded-3xl shadow-[5px_5px_0px_0px_#091529] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -293,18 +311,24 @@ export default function PassesManager({
             <FaSearch className="w-3 h-3 text-[#43526B] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              value={search}
+              aria-label="Search passes" value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name, Pass ID, track, or dept..."
               className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#F4F7FC] border-2 border-[#091529]/20 text-xs"
             />
           </div>
-          <div className="flex gap-1">
+          <select className="px-3 py-2 text-sm" aria-label="Membership status" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+            <option value="all">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="declined">Declined</option>
+          </select>
+          <div className="flex flex-wrap gap-1">
             {(["all", "student", "faculty"] as const).map((t) => (
               <button
                 key={t}
                 type="button"
-                onClick={() => setFilterType(t)}
+                aria-pressed={filterType === t} onClick={() => setFilterType(t)}
                 className={`px-3 py-1 rounded-full text-[11px] font-extrabold uppercase cursor-pointer border ${
                   filterType === t
                     ? "bg-[#1246B5] text-white border-[#091529]"
@@ -362,10 +386,17 @@ export default function PassesManager({
                         {p.passType}
                       </span>
                     </td>
-                    <td className="p-3 font-bold text-[#091529]">{p.name}</td>
+                    <td className="p-3 font-bold text-[#091529]">{p.name}
+                      <div className="text-xs uppercase text-[#1246B5]">{p.status}</div>
+                    </td>
                     <td className="p-3 text-[#43526B]">{p.subtitle}</td>
                     <td className="p-3 text-[#43526B]">{p.group}</td>
                     <td className="p-3 text-right">
+                      <div className="flex flex-wrap justify-end gap-2 mb-2">
+                        {p.status !== "approved" && <button type="button" className="rounded-lg bg-[#1246B5] text-white px-3 py-2 cursor-pointer" onClick={() => decide(p.passId, "approved")}>Approve</button>}
+                        {p.status !== "declined" && <button type="button" className="rounded-lg border px-3 py-2 cursor-pointer" onClick={() => decide(p.passId, "declined")}>Decline</button>}
+                        <button type="button" className="underline cursor-pointer" onClick={() => decide(p.passId, "rotate")}>Replace code</button>
+                      </div>
                       {isOwner && (
                         <button
                           type="button"

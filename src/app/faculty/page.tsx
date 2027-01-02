@@ -1,5 +1,7 @@
 "use client";
 
+import DialogLayer from "@/components/ui/DialogLayer";
+
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
@@ -161,7 +163,7 @@ function FacultyCard({
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setActiveTab(tab.id)}
+                    aria-pressed={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}
                     className={`relative px-4 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-wider border-2 transition-colors cursor-pointer ${
                       isActive
                         ? "text-white border-[#091529]"
@@ -266,7 +268,7 @@ export default function FacultyPage() {
 
   if (sitePages.showFaculty === false) {
     return (
-      <main className="min-h-[100dvh] crav-grain bg-[#F4F7FC] pt-32 pb-20 px-4">
+      <div className="min-h-[100dvh] crav-grain bg-[#F4F7FC] pt-32 pb-20 px-4">
         <div className="max-w-xl mx-auto bg-white border-2 border-[#091529] rounded-3xl shadow-[6px_6px_0px_0px_#091529] p-8 text-center">
           <h1 className="font-display text-4xl uppercase text-[#091529]">Faculty Section Hidden</h1>
           <p className="text-sm text-[#43526B] mt-2">
@@ -279,12 +281,12 @@ export default function FacultyPage() {
             <FaArrowLeft className="w-3 h-3" /> Back Home
           </Link>
         </div>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="min-h-[100dvh] crav-grain bg-[#F4F7FC] pt-28 sm:pt-32 pb-24 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-[100dvh] crav-grain bg-[#F4F7FC] pt-28 sm:pt-32 pb-24 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto space-y-12">
         {/* Hero */}
         <motion.section
@@ -327,13 +329,7 @@ export default function FacultyPage() {
       {/* Portrait Lightbox */}
       <AnimatePresence>
         {zoomed && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setZoomed(null)}
-            className="fixed inset-0 z-50 bg-[#091529]/85 backdrop-blur-sm flex items-center justify-center p-4"
-          >
+          <DialogLayer label="Faculty portrait" close={() => setZoomed(null)} className="fixed inset-0 z-50 bg-[#091529]/85 backdrop-blur-sm flex items-center justify-center p-4">
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
@@ -360,9 +356,9 @@ export default function FacultyPage() {
                 <p className="text-xs font-bold text-[#1246B5]">{zoomed.designation}</p>
               </div>
             </motion.div>
-          </motion.div>
+          </DialogLayer>
         )}
       </AnimatePresence>
-    </main>
+    </div>
   );
 }

@@ -93,7 +93,7 @@ export default function CTA() {
                   >
                     <Icon className="w-4 h-4" />
                   </span>
-                  <span className="font-display text-3xl text-[#1246B5]/35 leading-none">
+                  <span className="font-display text-3xl text-[#48649b] leading-none">
                     {item.step}
                   </span>
                 </div>

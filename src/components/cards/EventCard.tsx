@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { motion } from "framer-motion";
 import Image from "next/image";
-import Link from "next/link";
+import { registration } from "@/lib/eventStatus";
 import { FaCalendarAlt, FaClock, FaMapMarkerAlt, FaArrowRight, FaBolt } from "react-icons/fa";
 import { Event } from "@/types";
 
@@ -13,21 +13,12 @@ interface EventCardProps {
 }
 
 export default function EventCard({ event, index = 0 }: EventCardProps) {
-  const [imgError, setImgError] = useState(false);
+  const [failedImage, setFailedImage] = useState<string>();
+  const hasValidImage = Boolean(event.image?.trim()) && event.image !== failedImage;
 
-  useEffect(() => {
-    setImgError(false);
-  }, [event.image]);
-
-  const hasValidImage = Boolean(event.image?.trim()) && !imgError;
-
-  const capacity = event.spots ?? event.capacity ?? 100;
-  const pct = Math.min(100, Math.round((event.registered / capacity) * 100));
-
-  const externalReg =
-    event.registrationLink && /^https?:\/\//i.test(event.registrationLink)
-      ? event.registrationLink
-      : null;
+  const capacity = event.spots ?? event.capacity;
+  const pct = capacity ? Math.min(100, Math.round((event.registered / capacity) * 100)) : 0;
+  const { href, label } = registration(event);
 
   return (
     <motion.div
@@ -52,7 +43,7 @@ export default function EventCard({ event, index = 0 }: EventCardProps) {
               alt={event.title}
               fill
               className="object-cover hover:scale-105 transition-transform duration-500"
-              onError={() => setImgError(true)}
+              onError={() => setFailedImage(event.image)}
             />
           ) : (
             <div className="absolute inset-0 flex flex-col items-center justify-center text-[#F4F7FC] p-4 text-center">
@@ -100,7 +91,7 @@ export default function EventCard({ event, index = 0 }: EventCardProps) {
       </div>
 
       <div className="px-6 pb-6">
-        <div className="mb-4">
+        {capacity != null && capacity > 0 && !event.isPast && <div className="mb-4">
           <div className="flex items-center justify-between text-[11px] font-bold mb-1.5">
             <span className="text-[#43526B] uppercase tracking-wider">Spots Filled</span>
             <span className="text-[#091529]">{event.registered}/{capacity}</span>
@@ -111,26 +102,22 @@ export default function EventCard({ event, index = 0 }: EventCardProps) {
               style={{ width: `${pct}%` }}
             />
           </div>
-        </div>
+        </div>}
 
-        {externalReg && !event.isPast ? (
+        {href ? (
           <a
-            href={externalReg}
+            href={href}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center justify-center gap-2 w-full py-2.5 rounded-full bg-[#091529] text-[#F4F7FC] text-xs font-bold uppercase tracking-wider border-2 border-[#091529] hover:bg-[#1246B5] transition-colors"
           >
-            Register Now
+            {label}
             <FaArrowRight className="w-3 h-3" />
           </a>
         ) : (
-          <Link
-            href="/join"
-            className="flex items-center justify-center gap-2 w-full py-2.5 rounded-full bg-[#091529] text-[#F4F7FC] text-xs font-bold uppercase tracking-wider border-2 border-[#091529] hover:bg-[#1246B5] transition-colors"
-          >
-            {event.isPast ? "Completed" : "Register Now"}
-            {!event.isPast && <FaArrowRight className="w-3 h-3" />}
-          </Link>
+          <span className="block text-center py-2.5 rounded-full bg-[#E4ECFA] text-[#43526B] text-xs font-bold uppercase tracking-wider">
+            {label}
+          </span>
         )}
       </div>
     </motion.div>

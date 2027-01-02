@@ -1,3 +1,8 @@
+import { connection } from "next/server";
+import { sitePayload } from "@/lib/sitePayload";
+import { campusDate } from "@/lib/eventStatus";
+import { CampusDay } from "@/lib/useCampusDate";
+import { siteUrl } from "@/lib/seo";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Analytics } from "@vercel/analytics/react";
@@ -19,18 +24,10 @@ const mouseMemoirs = Mouse_Memoirs({
 
 const dmSans = DM_Sans({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: "variable",
   variable: "--font-dm-sans",
   display: "swap",
 });
-
-const rawSiteUrl =
-  process.env.NEXT_PUBLIC_SITE_URL ||
-  (process.env.VERCEL_PROJECT_PRODUCTION_URL
-    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-    : process.env.VERCEL_URL
-      ? `https://${process.env.VERCEL_URL}`
-      : undefined);
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -41,57 +38,31 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  ...(rawSiteUrl ? { metadataBase: new URL(rawSiteUrl) } : {}),
-  title: {
-    default: "The Elite Club | AIKTC — Dept. of Electronics & Computer Science",
-    template: "%s | The Elite Club AIKTC",
-  },
-  description:
-    "The Elite Club under the Department of Electronics & Computer Science Engineering, Anjuman-I-Islam Kalsekar Technical Campus (AIKTC), New Panvel. Created by Nihal Mujawar, 3rd Year ECS Student.",
-  authors: [{ name: "Nihal Mujawar (3rd Year ECS Student)" }],
-  creator: "Nihal Mujawar, 3rd Year ECS Student",
-  keywords: [
-    "The Elite Club",
-    "AIKTC",
-    "Electronics and Computer Science",
-    "ECS",
-    "IoT",
-    "Embedded Systems",
-    "AI/ML",
-    "Hackathon",
-    "Nihal Mujawar",
-  ],
-  openGraph: {
-    title: "The Elite Club | AIKTC — Built Bold. Code Fresh.",
-    description:
-      "Where embedded hardware meets modern software. Explore events, faculty, media, and Gen-0, Gen-1 & Gen-2 of The Elite Club at AIKTC.",
-    url: "/",
-    siteName: "The Elite Club | AIKTC",
-    locale: "en_IN",
-    type: "website",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "The Elite Club | AIKTC — Built Bold. Code Fresh.",
-    description:
-      "Where embedded hardware meets modern software. Workshops, hackathons, IoT & AI/ML at AIKTC, New Panvel.",
-  },
+  metadataBase: new URL(siteUrl),
+  title: "The Elite Club | AIKTC",
+  creator: "Nihal Mujawar",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  await connection();
+  const initial = await sitePayload().catch(() => ({content:{}}));
   return (
     <html lang="en" className={`${mouseMemoirs.variable} ${dmSans.variable}`}>
       <body className="bg-[#F4F7FC] text-[#091529] antialiased min-h-[100dvh] overflow-x-clip">
+        <noscript><style>{`main [style*="opacity:0"], footer [style*="opacity:0"] { opacity:1!important; transform:none!important }`}</style></noscript>
         <MotionConfig reducedMotion="user">
-          <SiteContentProvider>
+          <CampusDay initial={campusDate()}>
+          <SiteContentProvider initial={initial}>
             <ScrollProgress />
+            <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:bg-white focus:p-3">Skip to content</a>
             <Navbar />
-            <main className="w-full min-w-0">{children}</main>
+            <main id="main" tabIndex={-1} className="w-full min-w-0">{children}</main>
             <Footer />
             <ScrollToTop />
           </SiteContentProvider>
+          </CampusDay>
         </MotionConfig>
-        <Analytics />
+        {process.env.VERCEL === "1" && <Analytics />}
       </body>
     </html>
   );

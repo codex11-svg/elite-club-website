@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { motion, useScroll, useSpring } from "framer-motion";
 
 export default function ScrollProgress() {
@@ -10,6 +11,8 @@ export default function ScrollProgress() {
     restDelta: 0.001,
   });
 
+  const path = usePathname();
+  if (path === "/admin") return null;
   return (
     <motion.div
       style={{

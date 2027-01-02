@@ -36,7 +36,7 @@ export default function ContactPage() {
       label: "Campus Phone",
       value: siteInfo.phone,
       href: cleanPhoneHref,
-      cardBg: "bg-[#0E7C94] text-[#F4F7FC]",
+      cardBg: "bg-[#08667a] text-[#F4F7FC]",
       iconBg: "bg-[#FFFFFF] text-[#091529]",
       copyable: true,
     },
@@ -52,8 +52,9 @@ export default function ContactPage() {
     },
   ];
 
-  const handleCopy = (id: string, value: string) => {
-    navigator.clipboard.writeText(value);
+  const handleCopy = async (id: string, value: string) => {
+    try { await navigator.clipboard.writeText(value); }
+    catch { window.prompt("Copy this contact detail", value); return; }
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
   };
@@ -94,7 +95,7 @@ export default function ContactPage() {
                 >
                   <info.icon className="w-5 h-5" />
                 </div>
-                <p className="text-[11px] font-extrabold uppercase tracking-wider opacity-80 mb-2">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider mb-2">
                   {info.label}
                 </p>
                 <p className="text-sm font-bold leading-relaxed break-words">
@@ -105,6 +106,7 @@ export default function ContactPage() {
               <div className="mt-6 pt-4 border-t border-current/20 flex items-center gap-2">
                 <a
                   href={info.href}
+                  aria-label={`Open ${info.label}`}
                   target={info.href.startsWith("http") ? "_blank" : undefined}
                   rel={info.href.startsWith("http") ? "noopener noreferrer" : undefined}
                   className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider underline underline-offset-4"
@@ -114,6 +116,7 @@ export default function ContactPage() {
                 </a>
                 {info.copyable && (
                   <button
+                    aria-live="polite" aria-label={`${copiedId === info.id ? "Copied" : "Copy"} ${info.label}`}
                     onClick={() => handleCopy(info.id, info.value)}
                     className="ml-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#091529] text-[#F2A900] text-[11px] font-bold cursor-pointer hover:opacity-90 transition-opacity"
                   >

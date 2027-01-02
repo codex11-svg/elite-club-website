@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import DialogLayer from "@/components/ui/DialogLayer";
+
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { FaSearch, FaCrown, FaStar, FaUsers, FaTimes } from "react-icons/fa";
 import Image from "next/image";
@@ -38,27 +40,25 @@ const generations = [
 ];
 
 export default function TeamPage() {
-  const [activeGen, setActiveGen] = useState(() => {
-    if (typeof window !== "undefined") {
-      const saved = sessionStorage.getItem("selectedGen");
-      if (saved) {
-        sessionStorage.removeItem("selectedGen");
-        return parseInt(saved, 10);
-      }
+  const [activeGen, setActiveGen] = useState(2);
+  useEffect(() => {
+    const generation = new URLSearchParams(window.location.search).get("gen") ?? sessionStorage.getItem("selectedGen");
+    sessionStorage.removeItem("selectedGen");
+    if (generation && /^[012]$/.test(generation)) {
+      const timer = setTimeout(() => setActiveGen(Number(generation)), 0);
+      return () => clearTimeout(timer);
     }
-    return 2;
-  });
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [previewImage, setPreviewImage] = useState<{ url: string; name: string } | null>(null);
 
   const handleImageClick = (imageUrl: string, name: string) => {
     setPreviewImage({ url: imageUrl, name });
-    document.body.style.overflow = "hidden";
+
   };
 
   const closePreview = () => {
     setPreviewImage(null);
-    document.body.style.overflow = "auto";
   };
 
   const { teamMembers } = useSiteContent();
@@ -104,7 +104,7 @@ export default function TeamPage() {
               return (
                 <button
                   key={gen.id}
-                  onClick={() => setActiveGen(gen.id)}
+                  aria-pressed={activeGen === gen.id} onClick={() => setActiveGen(gen.id)}
                   className={`crav-sticker-sm flex items-center gap-3 px-6 py-3.5 rounded-2xl min-w-[200px] cursor-pointer ${
                     isActive ? gen.activeBg : "bg-[#FFFFFF] text-[#091529]"
                   }`}
@@ -148,7 +148,7 @@ export default function TeamPage() {
           <div className="relative max-w-md mx-auto">
             <FaSearch className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#091529]" />
             <input
-              type="text"
+              type="search" aria-label="Search team members"
               placeholder={`Search ${currentGen.label} members...`}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -220,13 +220,7 @@ export default function TeamPage() {
 
       <AnimatePresence>
         {previewImage && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-[#091529]/80 backdrop-blur-sm flex items-center justify-center p-4 cursor-pointer"
-            onClick={closePreview}
-          >
+          <DialogLayer label="Team portrait" close={closePreview} className="fixed inset-0 z-[100] bg-[#091529]/80 backdrop-blur-sm flex items-center justify-center p-4 cursor-pointer">
             <button
               onClick={closePreview}
               className="crav-sticker-sm absolute top-6 right-6 w-11 h-11 rounded-full bg-[#F2A900] flex items-center justify-center text-[#091529] z-10 cursor-pointer"
@@ -241,7 +235,7 @@ export default function TeamPage() {
               className="crav-sticker relative max-w-lg max-h-[85vh] overflow-hidden rounded-2xl bg-[#F4F7FC] p-3"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="relative w-[300px] h-[300px] sm:w-[420px] sm:h-[420px] rounded-xl overflow-hidden border-2 border-[#091529]">
+              <div className="relative w-[min(300px,80vw)] aspect-square sm:w-[420px] sm:h-[420px] rounded-xl overflow-hidden border-2 border-[#091529]">
                 <Image
                   src={previewImage.url}
                   alt={previewImage.name}
@@ -253,7 +247,7 @@ export default function TeamPage() {
                 {previewImage.name}
               </p>
             </motion.div>
-          </motion.div>
+          </DialogLayer>
         )}
       </AnimatePresence>
     </div>

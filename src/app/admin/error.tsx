@@ -14,20 +14,21 @@ export default function AdminError({
     console.error("Admin panel error:", error);
   }, [error]);
 
-  const clearAndReload = () => {
+  const clearAndReload = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
     try {
       sessionStorage.removeItem("elite_admin_key");
-      localStorage.removeItem("elite_draft_event");
-      localStorage.removeItem("elite_draft_member");
-      localStorage.removeItem("elite_admin_scratchpad");
+      sessionStorage.removeItem("elite_draft_event");
+      sessionStorage.removeItem("elite_draft_member");
+      sessionStorage.removeItem("elite_admin_scratchpad");
     } catch {
       // ignore
     }
-    window.location.href = "/admin";
+    window.location.reload();
   };
 
   return (
-    <main className="min-h-[100dvh] bg-[#F4F7FC] pt-32 pb-20 px-4">
+    <section className="min-h-[100dvh] bg-[#F4F7FC] pt-32 pb-20 px-4">
       <div className="max-w-md mx-auto bg-white border-2 border-[#091529] rounded-3xl shadow-[6px_6px_0px_0px_#091529] p-8 space-y-5">
         <div>
           <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#1246B5]">
@@ -66,6 +67,6 @@ export default function AdminError({
           </Link>
         </div>
       </div>
-    </main>
+    </section>
   );
 }

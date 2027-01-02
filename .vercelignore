@@ -1,0 +1,6 @@
+.env*
+private-exports/
+*.sql.gz
+*.dump
+*.backup
+*.log

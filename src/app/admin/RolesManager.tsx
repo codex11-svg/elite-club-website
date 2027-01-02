@@ -22,8 +22,8 @@ export const ROLE_PERMISSION_LABELS: Array<{ key: RolePermissionKey; label: stri
   { key: "events", label: "Events" },
   { key: "teamMembers", label: "Team" },
   { key: "faculty", label: "Faculty" },
-  { key: "mediaGallery", label: "Media Tab" },
-  { key: "media", label: "Media Uploads" },
+  { key: "mediaGallery", label: "Public gallery" },
+  { key: "media", label: "Image library" },
   { key: "announcement", label: "Banner" },
   { key: "faqs", label: "FAQs" },
   { key: "sponsors", label: "Partners" },
@@ -101,16 +101,11 @@ export const ROLE_PRESETS: Array<{
 ];
 
 function generateTempPassword(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-  let out = "EC-";
-  for (let i = 0; i < 10; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return out;
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return "EC-" + Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 interface RolesManagerProps {
-  adminKey: string;
   users: PublicAdminUser[];
   activityLog: ActivityEntry[];
   onUsersChange: (nextUsers: PublicAdminUser[]) => void;
@@ -149,7 +144,6 @@ const EMPTY_DRAFT: UserDraft = {
 };
 
 export default function RolesManager({
-  adminKey,
   users,
   activityLog,
   onUsersChange,
@@ -160,6 +154,8 @@ export default function RolesManager({
   const [draft, setDraft] = useState<UserDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [nowMs, setNowMs] = useState<number | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [invite, setInvite] = useState("");
   const [portalUrl, setPortalUrl] = useState("/admin");
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -181,7 +177,7 @@ export default function RolesManager({
 
   const handleSaveUser = async () => {
     if (!draft || !draft.name.trim()) return;
-    if (!draft.id && draft.password.trim().length < 6) {
+    if ((!draft.id || draft.password.trim()) && draft.password.trim().length < 6) {
       onToast("err", "Password must be at least 6 characters.");
       return;
     }
@@ -191,7 +187,6 @@ export default function RolesManager({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-key": adminKey,
         },
         body: JSON.stringify({
           action: "upsertUser",
@@ -218,13 +213,12 @@ export default function RolesManager({
       }
       if (Array.isArray(json.users)) onUsersChange(json.users);
       if (draft.password.trim()) {
-        onCopyText(
-          `Elite Club Admin Access\nName: ${draft.name}\nRole: ${draft.roleLabel}\nPassword: ${draft.password.trim()}\nLogin Portal: ${portalUrl}`,
-          "Saved & copied login invite!"
-        );
+        setInvite(`Elite Club Admin Access\nName: ${draft.name}\nRole: ${draft.roleLabel}\nPassword: ${draft.password.trim()}\nLogin Portal: ${portalUrl}`);
+        setShowPassword(false);
       } else {
         onToast("ok", `Updated role for ${draft.name}`);
       }
+      setShowPassword(false);
       setDraft(null);
     } catch {
       onToast("err", "Network error saving role.");
@@ -239,7 +233,6 @@ export default function RolesManager({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-key": adminKey,
         },
         body: JSON.stringify({
           action: "upsertUser",
@@ -265,7 +258,6 @@ export default function RolesManager({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-key": adminKey,
         },
         body: JSON.stringify({ action: "deleteUser", userId: user.id }),
       });
@@ -288,7 +280,6 @@ export default function RolesManager({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-key": adminKey,
         },
         body: JSON.stringify({ action: "pauseAllUsers" }),
       });
@@ -325,7 +316,7 @@ export default function RolesManager({
             Roles &amp; <span className="text-[#1246B5]">Access Control</span>
           </h2>
           <p className="text-xs text-[#43526B] mt-1">
-            Assign restricted sub-admin roles to technical members. Server-verified with SHA-256 salted keys.
+            Choose which sections each team member can manage. Changing a password signs them out.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -383,7 +374,7 @@ export default function RolesManager({
               {draft.id ? `Edit Role: ${draft.name}` : "Assign New Technical Member Role"}
             </h3>
             <button
-              onClick={() => setDraft(null)}
+              onClick={() => {setShowPassword(false);setDraft(null);}}
               className="text-xs font-bold text-[#43526B] hover:text-[#091529] cursor-pointer"
             >
               Cancel
@@ -471,13 +462,17 @@ export default function RolesManager({
                 {draft.id ? "New Password (leave blank to keep current)" : "Assigned Access Password *"}
               </label>
               <input
-                type="text"
+                type={showPassword ? "text" : "password"} autoComplete="new-password"
+                aria-label="Assigned password"
                 value={draft.password}
                 onChange={(e) => setDraft({ ...draft, password: e.target.value })}
                 placeholder={draft.id ? "Unchanged" : "Minimum 6 characters"}
                 className="w-full px-3 py-2 rounded-xl border-2 border-[#091529]/25 text-xs font-mono"
               />
             </div>
+            <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)} className="text-xs font-bold underline">
+              {showPassword ? "Hide password" : "Show password"}
+            </button>
             <button
               type="button"
               onClick={() => setDraft({ ...draft, password: generateTempPassword() })}
@@ -559,11 +554,16 @@ export default function RolesManager({
             onClick={() => void handleSaveUser()}
             className="crav-sticker-sm px-5 py-2 rounded-full bg-[#1246B5] text-white text-xs font-extrabold uppercase tracking-wider disabled:opacity-50 cursor-pointer"
           >
-            {saving ? "Saving..." : draft.id ? "Update Role" : "Create & Copy Invite"}
+            {saving ? "Saving..." : draft.id ? "Update Role" : "Create role"}
           </button>
         </div>
       )}
 
+      {invite && <div role="status" className="rounded-2xl bg-white border-2 p-4 text-sm space-y-3">
+        <p>Role saved. Copy the sign-in details before leaving this section and share them privately.</p>
+        <button className="club-button primary" onClick={() => onCopyText(invite, "Private invitation copied")}>Copy private invite</button>
+        <button className="ml-3 underline" onClick={() => setInvite("")}>Dismiss</button>
+      </div>}
       {/* Active Role Cards */}
       {users.length === 0 ? (
         <div className="bg-white border-2 border-[#091529] rounded-3xl p-8 text-center text-sm text-[#43526B]">
@@ -663,17 +663,6 @@ export default function RolesManager({
                   >
                     {u.active ? <FaPause className="w-2.5 h-2.5" /> : <FaPlay className="w-2.5 h-2.5" />}
                     {u.active ? "Pause" : "Resume"}
-                  </button>
-                  <button
-                    onClick={() =>
-                      onCopyText(
-                        `Elite Club Admin Invite\nRole: ${u.roleLabel} (${u.name})\nAllowed: ${u.allowedSections.join(", ")}\nLogin Portal: ${portalUrl}`,
-                        "Role summary copied!"
-                      )
-                    }
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F4F7FC] border border-[#091529]/25 text-xs font-bold cursor-pointer"
-                  >
-                    <FaCopy className="w-2.5 h-2.5" /> Summary
                   </button>
                   <button
                     onClick={() => void handleDeleteUser(u)}

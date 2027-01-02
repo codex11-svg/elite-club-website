@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+
 import { useState, useRef } from "react";
 import {
   FaPlus,
@@ -24,11 +26,9 @@ import { defaultFaculty } from "@/lib/SiteContentContext";
 import { compressImageToWebp, formatBytes } from "@/lib/imageToWebp";
 
 interface FacultyManagerProps {
-  adminKey: string;
-  authUser?: string;
   faculty: FacultyMember[];
   readOnly?: boolean;
-  onSave: (next: FacultyMember[], prev: FacultyMember[], label: string, allowUndo?: boolean) => void;
+  onSave: (next: FacultyMember[], prev: FacultyMember[], label: string, allowUndo?: boolean) => Promise<boolean>;
   onToast: (type: "ok" | "err" | "info", text: string) => void;
 }
 
@@ -48,8 +48,6 @@ const emptyDraft = (): FacultyMember => ({
 });
 
 export default function FacultyManager({
-  adminKey,
-  authUser,
   faculty,
   readOnly = false,
   onSave,
@@ -61,10 +59,6 @@ export default function FacultyManager({
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const authHeaders: Record<string, string> = {
-    "x-admin-key": adminKey,
-    ...(authUser ? { "x-admin-user": authUser } : {}),
-  };
 
   const filtered = faculty.filter((f) => {
     const q = search.trim().toLowerCase();
@@ -104,7 +98,6 @@ export default function FacultyManager({
       formData.append("category", "faculty");
       const res = await fetch("/api/media", {
         method: "POST",
-        headers: authHeaders,
         body: formData,
       });
       const json = await res.json();
@@ -130,7 +123,9 @@ export default function FacultyManager({
     }
   };
 
-  const handleSaveModal = () => {
+  const [saving, setSaving] = useState(false);
+  const handleSaveModal = async () => {
+    if (saving || uploading || readOnly) return;
     if (!editing) return;
     if (!editing.name.trim()) {
       onToast("err", "Faculty name is required.");
@@ -156,13 +151,15 @@ export default function FacultyManager({
       ? [...faculty, clean]
       : faculty.map((f) => (f.id === clean.id ? clean : f));
 
-    onSave(
+    setSaving(true);
+    const saved = await onSave(
       next,
       prev,
       isNew ? `Added faculty: ${clean.name}` : `Updated faculty: ${clean.name}`,
       true
     );
-    setEditing(null);
+    setSaving(false);
+    if (saved) setEditing(current => current === editing ? null : current);
   };
 
   const handleDelete = (member: FacultyMember) => {
@@ -290,7 +287,7 @@ export default function FacultyManager({
                 {/* Portrait */}
                 <div className="w-24 h-28 sm:w-28 sm:h-32 rounded-xl overflow-hidden bg-[#E4ECFA] border-2 border-[#091529] shrink-0 mx-auto sm:mx-0">
                   {member.image ? (
-                    <img
+                    <Image width={112} height={128}
                       src={member.image}
                       alt={member.name}
                       className="w-full h-full object-cover object-top"
@@ -416,7 +413,7 @@ export default function FacultyManager({
               <div className="flex flex-col sm:flex-row items-center gap-4 bg-white border-2 border-[#091529] rounded-xl p-3.5">
                 <div className="w-20 h-24 rounded-xl overflow-hidden bg-[#E4ECFA] border-2 border-[#091529] shrink-0">
                   {editing.image ? (
-                    <img
+                    <Image width={112} height={128}
                       src={editing.image}
                       alt={editing.name || "Faculty preview"}
                       className="w-full h-full object-cover object-top"
@@ -606,7 +603,7 @@ export default function FacultyManager({
                 </button>
                 <button
                   type="button"
-                  onClick={handleSaveModal}
+                  disabled={saving || uploading} onClick={handleSaveModal}
                   className="px-5 py-2 rounded-xl text-xs font-extrabold bg-[#1246B5] text-[#F4F7FC] border-2 border-[#091529] shadow-[2px_2px_0px_0px_#091529] inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <FaCheck className="w-3 h-3" />

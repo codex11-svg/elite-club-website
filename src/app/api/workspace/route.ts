@@ -1,8 +1,9 @@
+import { safeLink } from "@/lib/discover";
+import { isDeepStrictEqual } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
-import { list, put } from "@vercel/blob";
+import { hasPrivateStore, readDocument, transaction } from "@/lib/privateStore";
 import {
   authorizeAdminRequest,
-  hasBlobConfig,
   readContentForAuth,
 } from "@/lib/serverAuth";
 
@@ -47,39 +48,7 @@ function emptyWorkspace(): WorkspaceState {
 }
 
 async function readWorkspace(): Promise<WorkspaceState> {
-  if (!hasBlobConfig()) return emptyWorkspace();
-  try {
-    const { blobs } = await list({ prefix: WORKSPACE_PATH, limit: 1 });
-    const match = blobs.find((b: { pathname: string; url: string }) => b.pathname === WORKSPACE_PATH);
-    if (!match) return emptyWorkspace();
-    const res = await fetch(`${match.url}?t=${Date.now()}`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return emptyWorkspace();
-    const parsed = (await res.json()) as Partial<WorkspaceState>;
-    return {
-      tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
-      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-      budget: Array.isArray(parsed.budget) ? parsed.budget : [],
-      checkIns: Array.isArray(parsed.checkIns) ? parsed.checkIns : [],
-      agenda: Array.isArray(parsed.agenda) ? parsed.agenda : [],
-      bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : DEFAULT_BOOKMARKS,
-      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
-    };
-  } catch {
-    return emptyWorkspace();
-  }
-}
-
-async function writeWorkspace(state: WorkspaceState): Promise<void> {
-  await put(WORKSPACE_PATH, JSON.stringify(state, null, 2), {
-    access: "public",
-    contentType: "application/json",
-    addRandomSuffix: false,
-    allowOverwrite: true,
-    cacheControlMaxAge: 0,
-  });
+  return readDocument<WorkspaceState>(WORKSPACE_PATH, emptyWorkspace());
 }
 
 export async function GET(req: NextRequest) {
@@ -90,7 +59,7 @@ export async function GET(req: NextRequest) {
   }
   const state = await readWorkspace();
   return NextResponse.json(
-    { ok: true, workspace: state, blobConfigured: hasBlobConfig() },
+    { ok: true, workspace: state, blobConfigured: hasPrivateStore() },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
@@ -107,9 +76,9 @@ export async function PUT(req: NextRequest) {
       { status: 403 }
     );
   }
-  if (!hasBlobConfig()) {
+  if (!hasPrivateStore()) {
     return NextResponse.json(
-      { error: "Vercel Blob is not connected." },
+      { error: "Private database is not connected." },
       { status: 503 }
     );
   }
@@ -119,24 +88,38 @@ export async function PUT(req: NextRequest) {
       key?: string;
       value?: unknown;
       patch?: Record<string, unknown>;
+      previous?: Record<string, unknown>;
     };
-    const existing = await readWorkspace();
-    const next: WorkspaceState = { ...existing, updatedAt: new Date().toISOString() };
-
-    if (body.key && ALLOWED_KEYS.has(body.key) && Array.isArray(body.value)) {
-      (next as unknown as Record<string, unknown>)[body.key] = body.value;
-    } else if (body.patch && typeof body.patch === "object") {
-      for (const [k, v] of Object.entries(body.patch)) {
-        if (ALLOWED_KEYS.has(k) && Array.isArray(v)) {
-          (next as unknown as Record<string, unknown>)[k] = v;
-        }
-      }
-    } else {
+    const patch = body.key ? { [body.key]: body.value } : body.patch;
+    if (!patch || !Object.keys(patch).length || Object.entries(patch).some(([k,v]) =>
+      !ALLOWED_KEYS.has(k) || !Array.isArray(v) || v.some(row => !row || typeof row !== "object"))) {
       return NextResponse.json({ error: "Invalid workspace payload." }, { status: 400 });
     }
-
-    await writeWorkspace(next);
-    return NextResponse.json({ ok: true, workspace: next });
+    return await transaction(async client => {
+      await client.query("INSERT INTO elite_private.documents(key,data) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+        [WORKSPACE_PATH, JSON.stringify(emptyWorkspace())]);
+      const {rows} = await client.query("SELECT data FROM elite_private.documents WHERE key=$1 FOR UPDATE", [WORKSPACE_PATH]);
+      const existing = rows[0].data;
+      for (const [key,value] of Object.entries(patch)) {
+        if (body.previous && !isDeepStrictEqual(existing[key] ?? [], body.previous[key]) &&
+          !isDeepStrictEqual(existing[key], value)) {
+          return NextResponse.json({error:"This list changed elsewhere. Reload before editing."}, {status:409});
+        }
+        if (key === "bookmarks" && Array.isArray(value) && value.some(item => typeof item.url !== "string" || !safeLink(item.url))) {
+          return NextResponse.json({error:"Use an HTTPS or site link."}, {status:400});
+        }
+        if (!auth.session.isOwner && !auth.session.canDelete && Array.isArray(existing[key])) {
+          const ids = new Set((value as {id:string}[]).map(item => item.id));
+          if (existing[key].some((item:{id:string}) => !ids.has(item.id))) {
+            return NextResponse.json({error:"Your role cannot delete workspace items."}, {status:403});
+          }
+        }
+      }
+      const next = { ...existing, ...patch, updatedAt: new Date().toISOString() };
+      await client.query("UPDATE elite_private.documents SET data=$2,updated_at=now() WHERE key=$1",
+        [WORKSPACE_PATH, JSON.stringify(next)]);
+      return NextResponse.json({ok:true, workspace:next});
+    });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to save workspace." },
