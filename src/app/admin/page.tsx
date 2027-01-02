@@ -1484,12 +1484,6 @@ function moveInVisibleList<T extends { id: number }>(
             >
               ← Back to Website
             </Link>
-            <Link
-              href="/member-login"
-              className="text-[#1246B5] hover:underline"
-            >
-              Team sign-in page ↗
-            </Link>
           </div>
         </div>
       </div>
