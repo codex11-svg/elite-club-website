@@ -24,7 +24,7 @@ export async function GET(request: Request) {
       ok: true,
       timestamp: new Date().toISOString(),
       privateStorageConfigured: hasPrivateStore(),
-      blobConfigured: hasBlobConfig(),
+      blobConfigured: await hasBlobConfig(),
       uptimeMs: Date.now() - startedAt,
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } }

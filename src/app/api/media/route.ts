@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  if (!hasBlobConfig()) {
+  if (!await hasBlobConfig()) {
     return NextResponse.json(
       { error: "Vercel Blob is not connected. Connect a Blob store under Storage." },
       { status: 503 }
@@ -145,7 +145,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!hasBlobConfig()) {
+  if (!await hasBlobConfig()) {
     return NextResponse.json(
       { error: "Vercel Blob is not connected. Connect a Blob store under Storage." },
       { status: 503 }
@@ -223,7 +223,7 @@ export async function DELETE(req: NextRequest) {
     );
   }
 
-  if (!hasBlobConfig()) {
+  if (!await hasBlobConfig()) {
     return NextResponse.json(
       { error: "Vercel Blob is not connected. Connect a Blob store under Storage." },
       { status: 503 }

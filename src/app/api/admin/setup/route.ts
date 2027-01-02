@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
       ["Database permissions", writable, "Connect PostgreSQL and apply scripts/private.sql."],
       ["Owner, session and cron keys", secrets.every(s => s && s.trim().length >= 32)
         && new Set(secrets).size === 3, "Use three distinct random keys of at least 32 characters."],
-      ["Image storage configured", hasBlobConfig(), "Connect a public Blob store for images."],
+      ["Image storage configured", await hasBlobConfig(), "Connect a public Blob store for images."],
       ["Canonical URL set explicitly", Boolean(process.env.NEXT_PUBLIC_SITE_URL) && siteUrl.startsWith("https://"),
         "Set NEXT_PUBLIC_SITE_URL before building."],
       ["Content snapshot in last 36 hours", recent, "Check the daily cron after saving content. Empty sites skip snapshots."],
